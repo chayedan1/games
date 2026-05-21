@@ -164,6 +164,7 @@ let G={
   aiTimer:0,
   responses:[],responsePlayer:-1,
   canSelfDrawHu:false,
+  responseTimer:0,
 };
 
 function initGame(){
@@ -178,7 +179,7 @@ function initGame(){
   G.winners=[];G.losers=[];G.score=0;
   G.msg='';G.msgTimer=0;
   G.aiTimer=0;G.responses=[];G.responsePlayer=-1;
-  G.canSelfDrawHu=false;
+  G.canSelfDrawHu=false;G.responseTimer=0;
 
   // Deal 13 tiles each
   for(let i=0;i<4;i++) for(let j=0;j<13;j++) G.hands[i].push(G.wall.pop());
@@ -388,7 +389,7 @@ function executeMeld(player,action,tile,from){
     });
     G.melds[player].push({type:'pung',tiles:[tile,tile,tile],from});
     G.lastDiscard=null;
-    showMsg(['碰！','杠！'][action==='pung'?0:1],800);
+    showMsg(action==='pung'?'碰！':'杠！',800);
     G.current=player;
     G.phase='draw';
     nextTurn();
@@ -415,10 +416,14 @@ function executeMeld(player,action,tile,from){
 
 function executeHu(winner,loser,tile){
   const players=['你','电脑1','电脑2','电脑3'];
+
+  // Add winning tile to hand so scoring sees 14 tiles
+  if(tile) G.hands[winner].push(tile);
+  tileSort(G.hands[winner]);
+
   showMsg(winner===0?'🎉 自摸！胡了！':players[winner]+' 胡牌！',4000);
   G.phase='ended';
   G.winners=[winner];
-  // Simple scoring
   computeScore(winner,loser);
   G.selected=-1;
   hideUI();
@@ -460,10 +465,8 @@ function checkFullOneSuit(h,m){
 }
 
 function advanceTurn(){
-  do{
-    G.current=(G.current+1)%4;
-    G.turn++;
-  }while(false);
+  G.current=(G.current+1)%4;
+  G.turn++;
   G.phase='draw';
   nextTurn();
 }
@@ -479,6 +482,14 @@ function loop(time){
   if(G.phase==='discard'&&G.current!==0){
     G.aiTimer-=dt;
     if(G.aiTimer<=0) aiDiscard();
+  }
+
+  // Response timer (auto-pass after timeout)
+  if(G.responseTimer>0&&G.phase==='response'&&G.responsePlayer===0){
+    G.responseTimer-=dt;
+    if(G.responseTimer<=0){
+      document.getElementById('btnPass').click();
+    }
   }
 
   // Message timer
@@ -540,7 +551,7 @@ function render(){
     const p=positions[i];
     const isActive=G.current===i&&G.phase!=='ended';
     cx.fillStyle=isActive?'#33ff77':'rgba(255,255,255,0.4)';
-    cx.font=(isActive?'bold 13px':'12px')+'"Segoe UI",sans-serif';
+    cx.font=(isActive?'bold 13px ':'12px ')+'"Segoe UI",sans-serif';
     cx.fillText(names[i]+(isActive?' ●':''),p.x,p.y);
     cx.fillStyle='rgba(255,255,255,0.15)';
     cx.font='10px "Segoe UI",sans-serif';
@@ -625,13 +636,13 @@ function drawOpponentTiles(idx,startX,startY,tw,th,gap){
   }
 }
 
-function drawPlayerHand(cx,cy){
+function drawPlayerHand(centerX,centerY){
   const hand=G.hands[0];
   if(!hand||hand.length===0) return;
   const tw=44,th=58,gap=4;
   const totalW=hand.length*(tw+gap)-gap;
-  const startX=cx-totalW/2;
-  const startY=cy-th;
+  const startX=centerX-totalW/2;
+  const startY=centerY-th;
 
   for(let i=0;i<hand.length;i++){
     const t=hand[i];
@@ -687,6 +698,9 @@ function showActionUI(responses){
   document.getElementById('btnPung').style.display='none';
   document.getElementById('btnKong').style.display='none';
   document.getElementById('btnPass').style.display='inline-block';
+
+  // Auto-pass after 10 seconds
+  G.responseTimer=10000;
 
   const hasHu=responses.some(r=>r.action==='hu');
   const hasPung=responses.some(r=>r.action==='pung');
@@ -783,7 +797,7 @@ C.addEventListener('click',(e)=>{
     if(mx>=x&&mx<=x+tw&&my>=y&&my<=y+58){
       if(G.selected===i){
         // Second click: discard
-        const t=playerDiscard(i);
+        playerDiscard(i);
       }else{
         G.selected=i;
       }
@@ -797,15 +811,7 @@ C.addEventListener('click',(e)=>{
 // Self-draw hu with keyboard
 document.addEventListener('keydown',(e)=>{
   if((e.key==='h'||e.key==='H')&&G.phase==='discard'&&G.current===0&&G.canSelfDrawHu){
-    // Self-draw hu
-    const t=G.hands[0].pop(); // remove last tile (any tile, hu is with whole hand)
-    // Actually wrong approach. Just check if hand itself is winning
-    if(checkHu(G.hands[0])){
-      executeHu(0,0,null);
-    }else{
-      G.hands[0].push(t);
-      tileSort(G.hands[0]);
-    }
+    executeHu(0,0,null);
   }
   if(e.key==='r'||e.key==='R'){if(G.phase==='ended')initGame()}
 });
