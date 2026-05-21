@@ -8,16 +8,17 @@
 *{margin:0;padding:0;box-sizing:border-box}
 body{background:#0a0a12;overflow:hidden;font-family:'Segoe UI',system-ui,sans-serif;user-select:none}
 canvas{display:block;position:absolute;top:0;left:0}
-#ui{position:absolute;bottom:70px;left:50%;transform:translateX(-50%);display:none;gap:10px;z-index:10}
+#ui{position:absolute;bottom:76px;left:50%;transform:translateX(-50%);display:none;gap:10px;z-index:10}
 #ui.show{display:flex}
-#ui button{padding:8px 24px;font-size:16px;border:none;border-radius:8px;cursor:pointer;font-weight:700;font-family:inherit;transition:transform .1s}
+#ui button{padding:7px 22px;font-size:15px;border:none;border-radius:8px;cursor:pointer;font-weight:700;font-family:inherit;transition:transform .1s;box-shadow:0 2px 8px rgba(0,0,0,.4)}
 #ui button:active{transform:scale(.95)}
-.btn-hu{background:#ff4444;color:#fff}
-.btn-pung{background:#4488ff;color:#fff}
-.btn-kong{background:#ff8800;color:#fff}
+.btn-hu{background:#e63946;color:#fff}
+.btn-pung{background:#457b9d;color:#fff}
+.btn-kong{background:#e07a24;color:#fff}
 .btn-pass{background:#555;color:#ccc}
-#msg{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);color:#fff;font-size:28px;font-weight:700;text-shadow:0 2px 12px rgba(0,0,0,.8);display:none;z-index:5;text-align:center;pointer-events:none}
+#msg{position:absolute;top:46%;left:50%;transform:translate(-50%,-50%);color:#fff;font-size:26px;font-weight:700;text-shadow:0 2px 16px rgba(0,0,0,.9);display:none;z-index:5;text-align:center;pointer-events:none;line-height:1.6}
 #msg.show{display:block}
+#msg small{display:block;font-size:15px;font-weight:400;color:#aaa;margin-top:6px}
 </style>
 </head>
 <body>
@@ -45,73 +46,80 @@ const NUM=['','一','二','三','四','五','六','七','八','九'];
 const SUIT_CH={wan:'萬',tong:'筒',tiao:'條'};
 const FENG_CH=['','東','南','西','北'];
 const JIAN_CH=['','中','發','白'];
-const SUIT_COLORS={wan:'#1a6b3c',tong:'#1a4b8c',tiao:'#8c2a1a',feng:'#5a2a7a',jian:'#8a3a2a'};
+const SUIT_COLORS={wan:'#1a7a4a',tong:'#1a5a9a',tiao:'#9a3a2a',feng:'#5a2a7a',jian:'#8a3a2a'};
+const SUIT_SYMBOLS={wan:'M',tong:'C',tiao:'B'};
 
-function Tile(suit,val){return{suit,val,id:suit+val}}
-function tileCmp(a,b){
-  const so=['wan','tong','tiao','feng','jian'];
-  return so.indexOf(a.suit)-so.indexOf(b.suit)||a.val-b.val;
-}
-function tileEq(a,b){return a.id===b.id}
-function tileSort(arr){arr.sort(tileCmp)}
+function Tile(s,v){return{suit:s,val:v,id:s+v}}
+function tCmp(a,b){const so=['wan','tong','tiao','feng','jian'];return so.indexOf(a.suit)-so.indexOf(b.suit)||a.val-b.val}
+function tSort(a){a.sort(tCmp)}
 
-// Characters for display
-function tileChars(t){
-  if(t.suit==='feng') return FENG_CH[t.val];
-  if(t.suit==='jian') return JIAN_CH[t.val];
+function tChar(t){
+  if(t.suit==='feng')return FENG_CH[t.val];
+  if(t.suit==='jian')return JIAN_CH[t.val];
   return NUM[t.val]+SUIT_CH[t.suit];
+}
+function tShort(t){
+  if(t.suit==='feng')return FENG_CH[t.val];
+  if(t.suit==='jian')return JIAN_CH[t.val];
+  return t.val+SUIT_SYMBOLS[t.suit];
 }
 
 function createDeck(){
   const d=[];
-  for(const s of['wan','tong','tiao'])
-    for(let v=1;v<=9;v++) for(let c=0;c<4;c++) d.push(Tile(s,v));
+  for(const s of['wan','tong','tiao']) for(let v=1;v<=9;v++) for(let c=0;c<4;c++) d.push(Tile(s,v));
   for(let v=1;v<=4;v++) for(let c=0;c<4;c++) d.push(Tile('feng',v));
   for(let v=1;v<=3;v++) for(let c=0;c<4;c++) d.push(Tile('jian',v));
   return d;
 }
-
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}}
+function rand(a,b){return Math.random()*(b-a)+a}
+function pick(a){return a[Math.floor(Math.random()*a.length)]}
 
 // ============================================================
 //  HU DETECTION
 // ============================================================
-function countTiles(tiles){
+function countIds(tiles){
   const c={};
   for(const t of tiles) c[t.id]=(c[t.id]||0)+1;
   return c;
 }
 
-function canFormSets(ids,counts){
+function canFormSetsFromCounts(ids,counts){
   if(ids.length===0) return true;
-  const first=ids[0];
-  const c=counts[first];
-  if(!c||c<=0) return canFormSets(ids.slice(1),counts);
-  // Triplet
-  if(c>=3){
-    counts[first]-=3;
-    const r=canFormSets(ids.slice(1),counts);
-    counts[first]+=3;
-    if(r) return true;
-  }
-  // Sequence
-  const s=first.replace(/\d+/,''),v=parseInt(first.replace(/\D/g,''));
-  if((s==='wan'||s==='tong'||s==='tiao')&&v<=7){
-    const n2=s+(v+1),n3=s+(v+2);
-    if((counts[n2]||0)>0&&(counts[n3]||0)>0){
-      counts[first]-=1;counts[n2]-=1;counts[n3]-=1;
-      const r=canFormSets(ids.slice(1),counts);
-      counts[first]+=1;counts[n2]+=1;counts[n3]+=1;
+  for(let i=0;i<ids.length;i++){
+    const id=ids[i];
+    const cnt=counts[id]||0;
+    if(cnt===0) continue;
+    // Triplet
+    if(cnt>=3){
+      counts[id]-=3;
+      const r=canFormSetsFromCounts(ids,counts);
+      counts[id]+=3;
       if(r) return true;
     }
+    // Sequence
+    const m=id.match(/^([a-z]+)(\d+)$/);
+    if(m){
+      const s=m[1],v=parseInt(m[2]);
+      if((s==='wan'||s==='tong'||s==='tiao')&&v<=7){
+        const n2=s+(v+1),n3=s+(v+2);
+        if((counts[n2]||0)>0&&(counts[n3]||0)>0){
+          counts[id]-=1;counts[n2]-=1;counts[n3]-=1;
+          const r=canFormSetsFromCounts(ids,counts);
+          counts[id]+=1;counts[n2]+=1;counts[n3]+=1;
+          if(r) return true;
+        }
+      }
+    }
+    return false;
   }
   return false;
 }
 
 function checkHu(tiles){
-  if(tiles.length===0||tiles.length%3!==2) return false;
-  const ids=[...new Set(tiles.map(t=>t.id))];
-  const counts=countTiles(tiles);
+  if(tiles.length%3!==2) return false;
+  const counts=countIds(tiles);
+  const ids=Object.keys(counts).sort();
 
   // 7 pairs
   if(tiles.length===14){
@@ -123,20 +131,19 @@ function checkHu(tiles){
   // Thirteen orphans
   if(tiles.length===14){
     const o=new Set(['wan1','wan9','tong1','tong9','tiao1','tiao9','feng1','feng2','feng3','feng4','jian1','jian2','jian3']);
-    let ok=true;let hasPair=false;
+    let ok=true,hasPair=false;
     for(const id of ids){if(!o.has(id)){ok=false;break};if(counts[id]>=2)hasPair=true}
-    if(ok&&hasPair&&ids.length>=13) return true;
+    if(ok&&hasPair) return true;
   }
 
   // 4 sets + 1 pair
   for(const id of ids){
     if(counts[id]>=2){
       counts[id]-=2;
-      const sorted=Object.keys(counts).filter(k=>counts[k]>0).sort();
-      const remaining=[];
-      for(const k of sorted) for(let i=0;i<counts[k];i++) remaining.push(k);
-      if(remaining.length===0){counts[id]+=2;return true}
-      if(canFormSets(remaining,JSON.parse(JSON.stringify(counts)))){counts[id]+=2;return true}
+      const remainingIds=Object.keys(counts).filter(k=>counts[k]>0).sort();
+      if(remainingIds.length===0){counts[id]+=2;return true}
+      const cpy=Object.fromEntries(remainingIds.map(k=>[k,counts[k]]));
+      if(canFormSetsFromCounts(remainingIds,cpy)){counts[id]+=2;return true}
       counts[id]+=2;
     }
   }
@@ -144,60 +151,38 @@ function checkHu(tiles){
 }
 
 function isWinningTile(hand,tile){
-  const h=[...hand,tile];tileSort(h);
+  const h=[...hand,tile];
+  tSort(h);
   return checkHu(h);
 }
 
 // ============================================================
 //  GAME STATE
 // ============================================================
-let G={
-  wall:[],hands:[[],[],[],[]],discards:[[],[],[],[]],
-  melds:[[],[],[],[]], // melds: [{type:'pung'|'kong',tiles:[],from: playerIdx}]
-  current:0,phase:'idle', // idle, draw, discard, response, ended
-  turn:0, // number of turns played
-  lastDiscard:null,lastPlayer:-1,
-  drawCount:0,
-  selected:-1, // selected tile index in player hand
-  winners:[],losers:[],score:0,
-  msg:'',msgTimer:0,
-  aiTimer:0,
-  responses:[],responsePlayer:-1,
-  canSelfDrawHu:false,
-  responseTimer:0,
-};
+let G=null;
 
 function initGame(){
   const d=createDeck();shuffle(d);
-  G.wall=d;
-  G.hands=[[],[],[],[]];
-  G.discards=[[],[],[],[]];
-  G.melds=[[],[],[],[]];
-  G.current=0;G.phase='idle';G.turn=0;
-  G.lastDiscard=null;G.lastPlayer=-1;
-  G.drawCount=0;G.selected=-1;
-  G.winners=[];G.losers=[];G.score=0;
-  G.msg='';G.msgTimer=0;
-  G.aiTimer=0;G.responses=[];G.responsePlayer=-1;
-  G.canSelfDrawHu=false;G.responseTimer=0;
-
-  // Deal 13 tiles each
+  G={
+    wall:d,hands:[[],[],[],[]],discards:[[],[],[],[]],melds:[[],[],[],[]],
+    current:0,phase:'idle',turn:0,
+    lastDiscard:null,lastPlayer:-1,drawCount:0,
+    selected:-1,winners:[],score:0,
+    msg:'',msgTimer:0,aiTimer:0,
+    responses:[],responsePlayer:-1,pendingDiscard:null,
+    canSelfDrawHu:false,wallEnd:false,
+  };
   for(let i=0;i<4;i++) for(let j=0;j<13;j++) G.hands[i].push(G.wall.pop());
-
-  // Sort player hand
-  tileSort(G.hands[0]);
-
-  showMsg('新局开始！',2000);
-  G.phase='draw';
-  G.current=0;
-  G.turn=0;
+  tSort(G.hands[0]);
+  showMsg('🀄 广东麻将','一局开始！',2000);
+  G.phase='draw';G.current=0;G.turn=0;
   hideUI();
-  nextTurn();
+  setTimeout(()=>nextTurn(),800);
 }
 
 function nextTurn(){
-  if(G.wall.length<4){showMsg('流局 · 牌墙已空',3000);G.phase='ended';return}
-  if(G.phase==='ended') return;
+  if(!G||G.phase==='ended') return;
+  if(G.wall.length<2){showMsg('流局','牌墙已空',3000);G.phase='ended';return}
   G.phase='draw';
   if(G.current===0) playerDraw();
   else aiDraw();
@@ -207,394 +192,251 @@ function nextTurn(){
 //  DRAW / DISCARD
 // ============================================================
 function playerDraw(){
-  if(G.wall.length===0){showMsg('流局',3000);G.phase='ended';return}
+  if(!G||G.wall.length===0){if(G)G.phase='ended';return}
   const t=G.wall.pop();
   G.hands[0].push(t);
-  tileSort(G.hands[0]);
+  tSort(G.hands[0]);
   G.drawCount++;
   G.phase='discard';
   G.selected=-1;
-
-  // Check self-draw hu
-  const canHu=checkHu(G.hands[0]);
-  G.canSelfDrawHu=canHu;
+  G.canSelfDrawHu=checkHu(G.hands[0]);
 }
 
 function playerDiscard(idx){
-  if(G.phase!=='discard'||G.current!==0||idx<0||idx>=G.hands[0].length) return;
+  if(!G||G.phase!=='discard'||G.current!==0||idx<0||idx>=G.hands[0].length) return;
   const t=G.hands[0].splice(idx,1)[0];
   G.discards[0].push(t);
   G.lastDiscard=t;G.lastPlayer=0;
-  G.phase='response';
   G.canSelfDrawHu=false;
   G.selected=-1;
-
-  // Check AI responses
-  checkResponses(0,t);
+  afterDiscard(0,t);
 }
 
 function aiDraw(){
-  if(G.wall.length===0){showMsg('流局',3000);G.phase='ended';return}
+  if(!G||G.wall.length===0){if(G)G.phase='ended';return}
   const t=G.wall.pop();
   G.hands[G.current].push(t);
   G.drawCount++;
   G.phase='discard';
-  G.aiTimer=600+Math.random()*400;
+  G.aiTimer=500+rand(0,400);
 }
 
 function aiDiscard(){
-  const p=G.current;
-  const h=G.hands[p];
+  if(!G||G.phase!=='discard') return;
+  const p=G.current,h=G.hands[p];
   if(h.length===0) return;
 
-  // Simple AI: evaluate each tile
-  let worstIdx=0,worstVal=Infinity;
+  // Evaluate and discard worst tile
+  let idx=0,worst=Infinity;
   for(let i=0;i<h.length;i++){
-    // Don't discard if it makes a winning hand (unless that's all tiles)
-    const test=[...h];test.splice(i,1);
-    if(h.length===2&&checkHu(test)) continue;
-    if(h.length===3&&checkHu(test)) continue;
-
-    const v=evaluateTile(h[i],h,i);
-    if(v<worstVal){worstVal=v;worstIdx=i}
+    const v=evalTile(h[i],h,p);
+    if(v<worst){worst=v;idx=i}
   }
-
-  const t=h.splice(worstIdx,1)[0];
+  const t=h.splice(idx,1)[0];
   G.discards[p].push(t);
   G.lastDiscard=t;G.lastPlayer=p;
-  G.phase='response';
-
-  // Check other players' responses
-  checkResponses(p,t);
+  afterDiscard(p,t);
 }
 
-function evaluateTile(tile,hand,idx){
-  let val=0;
-  const sameSuit=hand.filter(t=>t.suit===tile.suit);
-  const sameTile=hand.filter(t=>t.id===tile.id).length;
-
-  // Pairs and triplets are valuable
-  if(sameTile>=2) val+=15;
-  if(sameTile>=3) val+=30;
-
-  // Sequence potential for numbered suits
+function evalTile(tile,hand){
+  let v=0;
+  const n=hand.filter(t=>t.id===tile.id).length;
+  if(n>=2)v+=12;
+  if(n>=3)v+=25;
+  if(n===4)v+=50;
   if(['wan','tong','tiao'].includes(tile.suit)){
-    const v=tile.val;
-    const hasP=hand.some(t=>t.id===tile.suit+(v-1));
-    const hasN=hand.some(t=>t.id===tile.suit+(v+1));
-    const hasP2=hand.some(t=>t.id===tile.suit+(v-2));
-    const hasN2=hand.some(t=>t.id===tile.suit+(v+2));
-
-    if(hasP&&hasN) val+=12;
-    else if(hasP) val+=5;
-    else if(hasN) val+=5;
-    if(hasP2) val+=2;
-    if(hasN2) val+=2;
-
-    // Edge tiles are worse
-    if(v===1||v===9) val-=2;
-    else if(v===2||v===8) val-=1;
-  }else{
-    // Honors: valuable only as pairs
-    if(sameTile===1) val-=3;
-  }
-
-  // Don't discard if few tiles left
-  if(G.hands[G.current].length<=4) val+=10;
-
-  return val;
+    const p=hand.some(t=>t.id===tile.suit+(tile.val-1));
+    const p2=hand.some(t=>t.id===tile.suit+(tile.val-2));
+    const n=hand.some(t=>t.id===tile.suit+(tile.val+1));
+    const n2=hand.some(t=>t.id===tile.suit+(tile.val+2));
+    if(p&&n)v+=10;
+    else if(p||n)v+=5;
+    if(p2||n2)v+=2;
+    if(tile.val===1||tile.val===9)v-=2;
+  }else{if(n===1)v-=4;if(n===2)v+=3}
+  return v;
 }
 
 // ============================================================
 //  RESPONSE SYSTEM
 // ============================================================
-function checkResponses(fromPlayer,tile){
+function afterDiscard(fromPlayer,tile){
+  if(!G) return;
+  G.phase='response';
   G.responses=[];
 
-  // Check if any player can hu
+  // Check hu for all other players
   for(let i=1;i<=3;i++){
     const p=(fromPlayer+i)%4;
     if(p===fromPlayer) continue;
-    if(isWinningTile(G.hands[p],tile)){
-      G.responses.push({player:p,action:'hu',tile,from:fromPlayer});
-    }
+    try{
+      if(isWinningTile(G.hands[p],tile))
+        G.responses.push({player:p,action:'hu',tile,from:fromPlayer});
+    }catch(e){}
   }
 
   if(G.responses.length>0){
-    // Hu has priority
     G.responses=G.responses.filter(r=>r.action==='hu');
   }else{
-    // Check pung/kong
     for(let i=1;i<=3;i++){
       const p=(fromPlayer+i)%4;
       if(p===fromPlayer) continue;
-      if(canKongFromDiscard(p,tile))
-        G.responses.push({player:p,action:'kong',tile,from:fromPlayer});
-      if(canPung(p,tile))
-        G.responses.push({player:p,action:'pung',tile,from:fromPlayer});
+      try{
+        const cnt=G.hands[p].filter(t=>t.id===tile.id).length;
+        if(cnt>=3) G.responses.push({player:p,action:'kong',tile,from:fromPlayer});
+        else if(cnt>=2) G.responses.push({player:p,action:'pung',tile,from:fromPlayer});
+      }catch(e){}
     }
   }
 
-  // Check if current player (player 0) can respond
-  const playerResp=G.responses.filter(r=>r.player===0);
-  if(playerResp.length>0){
+  // Player (idx 0) response
+  const pResp=G.responses.filter(r=>r.player===0);
+  if(pResp.length>0){
     G.responsePlayer=0;
-    G.phase='response';
-    showActionUI(playerResp);
+    showActionUI(pResp);
     return;
   }
 
-  // Filter AI responses - only one should respond (priority: closest to discarder)
-  if(G.responses.length>0){
-    const R=G.responses[0];
-    G.responsePlayer=R.player;
-    G.phase='response';
-
-    if(R.action==='hu'){
-      executeHu(R.player,R.from,R.tile);
-      return;
-    }
-    // AI always responds to pung/kong
-    executeMeld(R.player,R.action,R.tile,R.from);
+  // AI response: use shortest delay for AI with actions
+  const aiResp=G.responses.filter(r=>r.player!==0);
+  if(aiResp.length>0){
+    G.responsePlayer=aiResp[0].player;
+    G.aiTimer=600+rand(0,300);
     return;
   }
 
-  // No response, next player
+  // No response
   advanceTurn();
 }
 
-function canPung(player,tile){
-  const count=G.hands[player].filter(t=>t.id===tile.id).length;
-  return count>=2;
-}
-
-function canKongFromDiscard(player,tile){
-  const count=G.hands[player].filter(t=>t.id===tile.id).length;
-  return count>=3;
-}
-
-function canConcealedKong(player){
-  const counts=countTiles(G.hands[player]);
-  for(const id of Object.keys(counts)) if(counts[id]>=4) return id;
-  return null;
-}
-
-function executeMeld(player,action,tile,from){
-  if(action==='pung'){
-    // Remove 2 matching tiles from hand
-    let removed=0;
-    G.hands[player]=G.hands[player].filter(t=>{
-      if(t.id===tile.id&&removed<2){removed++;return false}
-      return true;
-    });
-    G.melds[player].push({type:'pung',tiles:[tile,tile,tile],from});
-    G.lastDiscard=null;
-    showMsg(action==='pung'?'碰！':'杠！',800);
-    G.current=player;
-    G.phase='draw';
-    nextTurn();
-  }else if(action==='kong'){
-    let removed=0;
-    G.hands[player]=G.hands[player].filter(t=>{
-      if(t.id===tile.id&&removed<3){removed++;return false}
-      return true;
-    });
-    G.melds[player].push({type:'kong',tiles:[tile,tile,tile,tile],from});
-    // Draw replacement tile
-    if(G.wall.length>0){
-      const rep=G.wall.pop();
-      G.hands[player].push(rep);
-      tileSort(G.hands[player]);
-    }
-    G.lastDiscard=null;
-    showMsg('杠！',800);
-    G.current=player;
-    G.phase='draw';
-    nextTurn();
-  }
-}
-
-function executeHu(winner,loser,tile){
-  const players=['你','电脑1','电脑2','电脑3'];
-
-  // Add winning tile to hand so scoring sees 14 tiles
-  if(tile) G.hands[winner].push(tile);
-  tileSort(G.hands[winner]);
-
-  showMsg(winner===0?'🎉 自摸！胡了！':players[winner]+' 胡牌！',4000);
-  G.phase='ended';
-  G.winners=[winner];
-  computeScore(winner,loser);
-  G.selected=-1;
-  hideUI();
-}
-
-function computeScore(winner,loser){
-  // Check hand type
-  const hand=G.hands[winner];
-  let base=1;
-  if(checkSevenPairs(hand)) base*=3;
-  if(checkAllTriplets(hand,G.melds[winner])) base*=2;
-  if(checkMixedOneSuit(hand,G.melds[winner])) base*=2;
-  if(checkFullOneSuit(hand,G.melds[winner])) base*=4;
-
-  if(winner===loser) base*=2; // self-draw: payment from all
-  G.score=base;
-}
-
-function checkSevenPairs(h){
-  if(h.length!==14) return false;
-  const c=countTiles(h);
-  for(const id of Object.keys(c)) if(c[id]%2!==0) return false;
-  return true;
-}
-function checkAllTriplets(h,m){
-  const mCount=m.reduce((s,mel)=>s+mel.tiles.length/3,0);
-  return mCount*3===h.length-2;
-}
-function checkMixedOneSuit(h,m){
-  const all=[...h,...m.flatMap(mm=>mm.tiles)];
-  const suits=new Set(all.filter(t=>['wan','tong','tiao'].includes(t.suit)).map(t=>t.suit));
-  return suits.size<=1;
-}
-function checkFullOneSuit(h,m){
-  const all=[...h,...m.flatMap(mm=>mm.tiles)];
-  const honors=all.filter(t=>t.suit==='feng'||t.suit==='jian');
-  const suits=new Set(all.filter(t=>['wan','tong','tiao'].includes(t.suit)).map(t=>t.suit));
-  return suits.size<=1&&honors.length===0;
-}
-
 function advanceTurn(){
+  if(!G) return;
   G.current=(G.current+1)%4;
   G.turn++;
   G.phase='draw';
-  nextTurn();
+  setTimeout(()=>nextTurn(),100);
+}
+
+// ============================================================
+//  EXECUTE ACTIONS
+// ============================================================
+function doHu(winner,from,tile){
+  if(!G) return;
+  const names=['你','电脑上家','电脑对家','电脑下家'];
+  const isSelf=winner===from;
+  if(winner===0){
+    showMsg('🎉 胡牌！',isSelf?'自摸！'+scoreText():'点炮！',4000);
+  }else{
+    showMsg(names[winner]+' 胡牌','',4000);
+  }
+  G.phase='ended';G.winners=[winner];
+  G.score=calcScore(winner);
+  hideUI();
+}
+
+function doMeld(player,action,tile,from){
+  if(!G) return;
+  const actChar=action==='pung'?'碰':'杠';
+  showMsg((player===0?'你':`电脑${['','上家','对家','下家'][player]}`)+actChar+'！','',1000);
+  hideUI();
+
+  const need=action==='pung'?2:3;
+  let removed=0;
+  G.hands[player]=G.hands[player].filter(t=>{
+    if(t.id===tile.id&&removed<need){removed++;return false}
+    return true;
+  });
+  const meldTiles=Array(need+1).fill(null).map(()=>tile);
+  G.melds[player].push({type:action,tiles:meldTiles,from});
+
+  if(action==='kong'&&G.wall.length>0){
+    const rep=G.wall.pop();
+    G.hands[player].push(rep);
+    tSort(G.hands[player]);
+  }
+
+  G.phase='draw';
+  G.current=player;
+  G.responsePlayer=-1;
+  G.responses=[];
+  setTimeout(()=>nextTurn(),400);
+}
+
+function calcScore(winner){
+  if(!G) return 1;
+  const h=G.hands[winner],m=G.melds[winner];
+  let base=1;
+  if(check7p(h))base=3;
+  else if(check13o(h))base=5;
+  if(checkAllTrips(h,m))base*=2;
+  if(checkMixed(h,m))base*=2;
+  if(checkFull(h,m))base*=4;
+  return base;
+}
+function scoreText(){
+  if(!G)return'';
+  const s=calcScore(G.winners[0]);
+  return s+'番'+(s>1?'！':'');
+}
+function check7p(h){
+  if(h.length!==14)return false;
+  const c=countIds(h);
+  return Object.values(c).every(v=>v%2===0);
+}
+function check13o(h){
+  if(h.length!==14)return false;
+  const o=new Set(['wan1','wan9','tong1','tong9','tiao1','tiao9','feng1','feng2','feng3','feng4','jian1','jian2','jian3']);
+  const ids=[...new Set(h.map(t=>t.id))];
+  return ids.every(id=>o.has(id))&&ids.length>=13;
+}
+function checkAllTrips(h,m){return(m.length*3+1)===h.length}
+function checkMixed(h,m){
+  const all=[...h];m.forEach(mm=>all.push(...mm.tiles));
+  const suits=new Set(all.filter(t=>['wan','tong','tiao'].includes(t.suit)).map(t=>t.suit));
+  return suits.size<=1;
+}
+function checkFull(h,m){
+  const all=[...h];m.forEach(mm=>all.push(...mm.tiles));
+  const suits=new Set(all.filter(t=>['wan','tong','tiao'].includes(t.suit)).map(t=>t.suit));
+  const honors=all.filter(t=>t.suit==='feng'||t.suit==='jian');
+  return suits.size<=1&&honors.length===0;
 }
 
 // ============================================================
 //  GAME LOOP
 // ============================================================
 let lastTime=0;
-function loop(time){
-  const dt=lastTime?time-lastTime:16;lastTime=time;
 
-  // AI timer
-  if(G.phase==='discard'&&G.current!==0){
-    G.aiTimer-=dt;
-    if(G.aiTimer<=0) aiDiscard();
-  }
+function gameLoop(time){
+  if(!lastTime)lastTime=time;
+  const dt=time-lastTime;lastTime=time;
 
-  // Response timer (auto-pass after timeout)
-  if(G.responseTimer>0&&G.phase==='response'&&G.responsePlayer===0){
-    G.responseTimer-=dt;
-    if(G.responseTimer<=0){
-      document.getElementById('btnPass').click();
+  if(G&&!G.phase.includes('ended')){
+    // AI thinking + discard
+    if(G.phase==='discard'&&G.current!==0){
+      G.aiTimer-=dt;
+      if(G.aiTimer<=0) aiDiscard();
     }
-  }
-
-  // Message timer
-  if(G.msgTimer>0){
-    G.msgTimer-=dt;
-    if(G.msgTimer<=0){G.msg='';document.getElementById('msg').classList.remove('show')}
+    // AI response timer
+    if(G.phase==='response'&&G.responsePlayer>0&&G.responses.length>0){
+      G.aiTimer-=dt;
+      if(G.aiTimer<=0){
+        const r=G.responses[0];
+        if(r.action==='hu'){doHu(r.player,r.from,r.tile);return}
+        doMeld(r.player,r.action,r.tile,r.from);
+      }
+    }
+    // Msg timer
+    if(G.msgTimer>0){G.msgTimer-=dt;if(G.msgTimer<=0)document.getElementById('msg').classList.remove('show')}
   }
 
   render();
-  requestAnimationFrame(loop);
+  requestAnimationFrame(gameLoop);
 }
 
 // ============================================================
 //  RENDER
 // ============================================================
-function render(){
-  const w=W(),h=H();
-  cx.clearRect(0,0,w,h);
-
-  // Table background
-  const grd=cx.createRadialGradient(w/2,h/2,0,w/2,h/2,Math.max(w,h)*0.7);
-  grd.addColorStop(0,'#1a3a2a');
-  grd.addColorStop(1,'#0d1a12');
-  cx.fillStyle=grd;
-  cx.fillRect(0,0,w,h);
-
-  // Table edge
-  cx.fillStyle='rgba(0,0,0,0.3)';
-  cx.fillRect(0,0,w,8);cx.fillRect(0,h-8,w,8);
-  cx.fillRect(0,0,8,h);cx.fillRect(w-8,0,8,h);
-
-  // Opponents
-  const names=['你','电脑1','电脑2','电脑3'];
-  const playerLabels=['South','West','North','East'];
-
-  // Top bar
-  const tileW=36,tileH=48,gap=3;
-  const oppTopY=14;
-
-  // Opponent across (idx 2 - North) at top
-  drawOpponentTiles(2,w/2-(G.hands[2].length*tileW+(G.hands[2].length-1)*gap)/2,oppTopY,tileW,tileH,gap);
-
-  // Opponent left (idx 1 - West)
-  drawOpponentTiles(1,14,oppTopY,tileW,tileH,gap);
-
-  // Opponent right (idx 3 - East)
-  drawOpponentTiles(3,w-14-G.hands[3].length*(tileW+gap),oppTopY,tileW,tileH,gap);
-
-  // Player labels
-  cx.textAlign='center';cx.textBaseline='bottom';
-  cx.font='12px "Segoe UI",sans-serif';
-  for(let i=0;i<4;i++){
-    const positions=[
-      {x:w/2,y:h-14},
-      {x:60,y:oppTopY+tileH+8},
-      {x:w/2,y:oppTopY+tileH+8},
-      {x:w-60,y:oppTopY+tileH+8}
-    ];
-    const p=positions[i];
-    const isActive=G.current===i&&G.phase!=='ended';
-    cx.fillStyle=isActive?'#33ff77':'rgba(255,255,255,0.4)';
-    cx.font=(isActive?'bold 13px ':'12px ')+'"Segoe UI",sans-serif';
-    cx.fillText(names[i]+(isActive?' ●':''),p.x,p.y);
-    cx.fillStyle='rgba(255,255,255,0.15)';
-    cx.font='10px "Segoe UI",sans-serif';
-    cx.fillText('('+G.hands[i].length+'张)',p.x,p.y+14);
-  }
-
-  // Center: discard area
-  drawDiscardArea(w/2,h/2,w,h);
-
-  // Player hand at bottom
-  drawPlayerHand(w/2,h-62);
-
-  // Wall count
-  cx.textAlign='center';cx.textBaseline='top';
-  cx.fillStyle='rgba(255,255,255,0.12)';
-  cx.font='12px "Segoe UI",sans-serif';
-  cx.fillText('牌墙: '+G.wall.length+'张',w/2,h-90);
-
-  // Score
-  if(G.phase==='ended'){
-    cx.fillStyle='rgba(0,0,0,0.6)';
-    cx.fillRect(0,0,w,h);
-    cx.textAlign='center';cx.textBaseline='middle';
-    cx.fillStyle='#ffd700';
-    cx.font='bold 36px "Segoe UI",sans-serif';
-    cx.fillText(G.winners.includes(0)?'🎉 你胡了！':'电脑胡牌',w/2,h/2-30);
-    cx.fillStyle='#aaa';
-    cx.font='20px "Segoe UI",sans-serif';
-    cx.fillText('得分: '+G.score,h/2+10);
-    cx.fillStyle='#888';
-    cx.font='16px "Segoe UI",sans-serif';
-    cx.fillText('点击重新开始',w/2,h/2+50);
-  }
-
-  // Self-draw hu hint
-  if(G.phase==='discard'&&G.current===0&&G.canSelfDrawHu){
-    cx.textAlign='center';cx.textBaseline='bottom';
-    cx.fillStyle='#ffd700';
-    cx.font='14px "Segoe UI",sans-serif';
-    cx.fillText('💡 你可自摸胡牌',w/2,h-95);
-  }
-}
-
 function rrc(x,y,w,h,r){
   cx.beginPath();cx.moveTo(x+r,y);cx.lineTo(x+w-r,y);
   cx.arcTo(x+w,y,x+w,y+r,r);cx.lineTo(x+w,y+h-r);
@@ -603,224 +445,361 @@ function rrc(x,y,w,h,r){
   cx.arcTo(x,y,x+r,y,r);cx.closePath();
 }
 
-function drawTile(x,y,char,faceDown,highlight,color){
-  const tw=36,th=48,r=4;
+function render(){
+  const w=W(),h=H();
+  cx.clearRect(0,0,w,h);
+  // Table background
+  const g=cx.createRadialGradient(w/2,h/2,0,w/2,h/2,Math.max(w,h)*0.6);
+  g.addColorStop(0,'#1e4d2b');g.addColorStop(1,'#0d2617');
+  cx.fillStyle=g;cx.fillRect(0,0,w,h);
+
+  const names=['你（南）','电脑（西）','电脑（北）','电脑（东）'];
+  const tw=40,th=54,gap=3;
+
+  // === OPPONENT TOP (idx 2, 北) ===
+  drawOpponentRow(2,w/2-(G?G.hands[2].length*(tw+gap)-gap:0)/2,10,tw,th,gap);
+
+  // === OPPONENT LEFT (idx 1, 西) ===
+  drawOpponentCol(1,8,h/2-60,th,tw,gap);
+
+  // === OPPONENT RIGHT (idx 3, 东) ===
+  drawOpponentCol(3,w-8-14*th,h/2-60,th,tw,gap);
+
+  // === CENTER LABELS ===
+  cx.textAlign='center';cx.textBaseline='bottom';
+  const active=G?G.current:-1;
+  for(let i=0;i<4;i++){
+    if(!G) continue;
+    const isA=active===i&&G.phase!=='ended';
+    const pos=[{x:w/2,y:h-12},{x:28,y:22},{x:w/2,y:10},{x:w-28,y:22}];
+    const p=pos[i];
+    cx.fillStyle=isA?'#ffd700':'rgba(255,255,255,0.35)';
+    cx.font=(isA?'bold 12px':'11px')+'"Segoe UI",sans-serif';
+    cx.fillText(names[i],p.x,p.y);
+    cx.fillStyle='rgba(255,255,255,0.12)';
+    cx.font='10px "Segoe UI",sans-serif';
+    cx.fillText(G.hands[i].length+'张',p.x,p.y+12);
+  }
+
+  // === DISCARD AREA ===
+  drawDiscards(w,h);
+
+  // === WALL ===
+  cx.textAlign='center';cx.textBaseline='top';
+  cx.fillStyle='rgba(255,255,255,0.08)';
+  cx.font='11px "Segoe UI",sans-serif';
+  if(G)cx.fillText('牌墙 '+G.wall.length+'张',w/2,h-102);
+
+  // === PLAYER HAND ===
+  if(G)drawPlayerHand(w/2,h-60);
+
+  // === SELF-DRAW HINT ===
+  if(G&&G.phase==='discard'&&G.current===0&&G.canSelfDrawHu){
+    cx.textAlign='center';cx.textBaseline='bottom';
+    cx.fillStyle='#ffd700';
+    cx.font='13px "Segoe UI",sans-serif';
+    cx.fillText('💡 可按 H 自摸',w/2,h-106);
+  }
+
+  // === GAME OVER ===
+  if(G&&G.phase==='ended'){
+    cx.fillStyle='rgba(0,0,0,0.6)';
+    cx.fillRect(0,0,w,h);
+    cx.textAlign='center';cx.textBaseline='middle';
+    if(G.winners[0]===0){
+      cx.fillStyle='#ffd700';
+      cx.font='bold 36px "Segoe UI",sans-serif';
+      cx.fillText('🎉 你胡了！',w/2,h/2-30);
+      cx.fillStyle='#ddd';
+      cx.font='18px "Segoe UI",sans-serif';
+      cx.fillText(G.score+'番'+(G.score>1?'！':''),w/2,h/2+14);
+    }else{
+      cx.fillStyle='#ff6b6b';
+      cx.font='bold 30px "Segoe UI",sans-serif';
+      cx.fillText(['电脑上家','电脑对家','电脑下家'][G.winners[0]-1]+' 胡牌',w/2,h/2-20);
+    }
+    cx.fillStyle='rgba(255,255,255,0.4)';
+    cx.font='15px "Segoe UI",sans-serif';
+    cx.fillText('点击重新开始',w/2,h/2+56);
+  }
+}
+
+// ============ TILE DRAWING ============
+function drawTile(x,y,char,faceDown,highlight,color,tw,th){
+  const r=Math.min(tw,th)*0.15;
+  if(!tw)tw=40;if(!th)th=54;
+
+  // Shadow
+  if(highlight){
+    cx.shadowColor='rgba(51,255,119,0.4)';cx.shadowBlur=14;cx.shadowOffsetY=-2;
+  }else{
+    cx.shadowColor='rgba(0,0,0,0.3)';cx.shadowBlur=4;cx.shadowOffsetY=1;
+  }
+
   if(faceDown){
-    cx.fillStyle='#2a3a4a';
+    // Tile back
+    const g=cx.createLinearGradient(x,y+th,x+tw,y);
+    g.addColorStop(0,'#1a3a2a');g.addColorStop(0.5,'#2a5a3a');g.addColorStop(1,'#1a3a2a');
+    cx.fillStyle=g;
     rrc(x,y,tw,th,r);cx.fill();
-    cx.strokeStyle='#3a4a5a';cx.lineWidth=1;rrc(x,y,tw,th,r);cx.stroke();
-    cx.fillStyle='#3a4a5a';
-    cx.font='14px sans-serif';cx.textAlign='center';cx.textBaseline='middle';
+    cx.shadowBlur=0;cx.shadowOffsetY=0;
+    cx.strokeStyle='rgba(255,255,255,0.08)';cx.lineWidth=0.5;
+    rrc(x,y,tw,th,r);cx.stroke();
+    // Center pattern
+    cx.fillStyle='rgba(255,255,255,0.05)';
+    cx.fillRect(x+tw/2-6,y+th/2-8,12,16);
+    cx.fillStyle='rgba(255,255,255,0.08)';
+    cx.font='10px sans-serif';cx.textAlign='center';cx.textBaseline='middle';
     cx.fillText('🀄',x+tw/2,y+th/2);
     return;
   }
-  if(highlight){
-    cx.shadowColor='#33ff77';cx.shadowBlur=12;
-  }
-  cx.fillStyle='#f5f0e6';
+
+  // Tile face
+  const g=cx.createLinearGradient(x,y,x,y+th);
+  g.addColorStop(0,'#fff8ee');g.addColorStop(0.5,'#f5edd8');g.addColorStop(1,'#e8ddc8');
+  cx.fillStyle=g;
   rrc(x,y,tw,th,r);cx.fill();
-  cx.shadowBlur=0;
-  cx.strokeStyle=highlight?'#33ff77':'#999';cx.lineWidth=highlight?2:0.5;
+  cx.shadowBlur=0;cx.shadowOffsetY=0;
+  cx.strokeStyle=highlight?'#33ff77':'#b8a88a';
+  cx.lineWidth=highlight?2:0.6;
   rrc(x,y,tw,th,r);cx.stroke();
 
-  if(color) cx.fillStyle=color;else cx.fillStyle='#333';
-  cx.font='bold 15px "Noto Serif SC","SimSun","Microsoft YaHei",serif';
-  cx.textAlign='center';cx.textBaseline='middle';
-  cx.fillText(char,x+tw/2,y+th/2+2);
-}
+  // Inner border
+  cx.strokeStyle='rgba(180,160,130,0.15)';cx.lineWidth=0.5;
+  rrc(x+3,y+3,tw-6,th-6,Math.max(1,r-3));cx.stroke();
 
-function drawOpponentTiles(idx,startX,startY,tw,th,gap){
-  const hand=G.hands[idx];
-  for(let i=0;i<hand.length;i++){
-    drawTile(startX+i*(tw+gap),startY,'',true,false);
+  // Text
+  const fc=color||'#333';
+  cx.fillStyle=fc;
+  if(char.length<=2){
+    cx.font='bold 18px "Noto Serif SC","SimSun","KaiTi",serif';
+  }else{
+    cx.font='bold 14px "Noto Serif SC","SimSun","KaiTi",serif';
   }
+  cx.textAlign='center';cx.textBaseline='middle';
+  cx.fillText(char,x+tw/2,y+th/2+1);
 }
 
-function drawPlayerHand(centerX,centerY){
-  const hand=G.hands[0];
-  if(!hand||hand.length===0) return;
-  const tw=44,th=58,gap=4;
-  const totalW=hand.length*(tw+gap)-gap;
-  const startX=centerX-totalW/2;
-  const startY=centerY-th;
+function drawOpponentRow(idx,startX,startY,tw,th,gap){
+  if(!G)return;
+  const h=G.hands[idx];
+  for(let i=0;i<h.length;i++)
+    drawTile(startX+i*(tw+gap),startY,'',true,false,null,tw,th);
+}
 
-  for(let i=0;i<hand.length;i++){
-    const t=hand[i];
-    const ch=tileChars(t);
+function drawOpponentCol(idx,startX,startY,tw,th,gap){
+  if(!G)return;
+  const h=G.hands[idx];
+  for(let i=0;i<h.length;i++){
+    const x=startX,y=startY+i*(tw+gap);
+    cx.save();
+    cx.translate(x+th/2,y+tw/2);
+    cx.rotate(Math.PI/2);
+    drawTile(-tw/2,-th/2,'',true,false,null,tw,th);
+    cx.restore();
+  }
+  // Label rotated
+  cx.save();
+  cx.translate(startX+th/2+4,startY+h.length*(tw+gap)/2);
+  cx.rotate(-Math.PI/2);
+  cx.textAlign='center';cx.textBaseline='middle';
+  cx.fillStyle='rgba(255,255,255,0.12)';
+  cx.font='10px sans-serif';
+  cx.fillText('电脑'+(idx===1?'西':'东'),0,0);
+  cx.restore();
+}
+
+function drawPlayerHand(cx_,cy){
+  if(!G)return;
+  const h=G.hands[0];
+  if(!h||h.length===0) return;
+  const tw=44,th=58,gap=4;
+  const tw2=tw+gap;
+  const total=h.length*tw2-gap;
+  const sx=cx_-total/2;
+  const sy=cy-th;
+
+  for(let i=0;i<h.length;i++){
+    const t=h[i];
+    const ch=tChar(t);
     const col=SUIT_COLORS[t.suit]||'#333';
     const sel=i===G.selected;
     const yOff=sel?-8:0;
-    drawTile(startX+i*(tw+gap),startY+yOff,ch,false,sel,col);
+    drawTile(sx+i*tw2,sy+yOff,ch,false,sel,col,tw,th);
   }
 }
 
-function drawDiscardArea(cx,cy,w,h){
-  const tw=28,th=36,gap=2;
-  // Draw all discards organized by player
-  for(let p=0;p<4;p++){
-    const discards=G.discards[p];
-    if(discards.length===0) continue;
-    // Position: pile near each player
-    let px,py;
-    if(p===0){px=cx+80;py=cy+30} // bottom right
-    else if(p===1){px=cx-80;py=cy-20} // top left
-    else if(p===2){px=cx;py=cy-30} // top
-    else {px=cx+80;py=cy-20} // top right
+function drawDiscards(w,h){
+  if(!G)return;
+  // Draw in center organized by player
+  const dw=28,dh=36,dgap=2;
+  const maxPerRow=10;
 
-    const cols=8;
-    for(let i=0;i<discards.length;i++){
-      const col=i%cols,r=Math.floor(i/cols);
-      const dx=px+col*(tw+gap),dy=py+r*(th+gap);
-      const ch=tileChars(discards[i]);
-      const colr=SUIT_COLORS[discards[i].suit]||'#333';
-      // Smaller tiles in discard
-      cx.fillStyle='#f5f0e6';rrc(dx,dy,tw,th,3);cx.fill();
-      cx.strokeStyle='#888';cx.lineWidth=0.5;rrc(dx,dy,tw,th,3);cx.stroke();
+  // Each player's discards in their quadrant of the center
+  for(let p=0;p<4;p++){
+    const ds=G.discards[p];
+    if(!ds||ds.length===0) continue;
+
+    // Position discards near each player's side
+    let baseX,baseY;
+    if(p===0){baseX=w/2+20;baseY=h/2+10}      // bottom area
+    else if(p===1){baseX=w/2-180;baseY=h/2-40} // left area
+    else if(p===2){baseX=w/2-80;baseY=h/2-50}  // top area
+    else {baseX=w/2+60;baseY=h/2-40}            // right area
+
+    for(let i=0;i<ds.length;i++){
+      const col=i%maxPerRow;
+      const rw=Math.floor(i/maxPerRow);
+      const x=baseX+col*(dw+dgap);
+      const y=baseY+rw*(dh+dgap);
+      const ch=tChar(ds[i]).slice(-1); // last char
+      const colr=SUIT_COLORS[ds[i].suit]||'#333';
+
+      // Small discard tile
+      cx.shadowColor='rgba(0,0,0,0.2)';cx.shadowBlur=3;cx.shadowOffsetY=1;
+      const g2=cx.createLinearGradient(x,y+dh,x+dw,y);
+      g2.addColorStop(0,'#f0e8d8');g2.addColorStop(1,'#e0d8c8');
+      cx.fillStyle=g2;
+      rrc(x,y,dw,dh,3);cx.fill();
+      cx.shadowBlur=0;cx.shadowOffsetY=0;
+      cx.strokeStyle='#b8a88a';cx.lineWidth=0.5;
+      rrc(x,y,dw,dh,3);cx.stroke();
       cx.fillStyle=colr;
-      cx.font='11px "Noto Serif SC","SimSun","Microsoft YaHei",serif';
+      cx.font='12px "Noto Serif SC","SimSun",serif';
       cx.textAlign='center';cx.textBaseline='middle';
-      cx.fillText(ch,dx+tw/2,dy+th/2+1);
+      cx.fillText(ch,x+dw/2,y+dh/2+1);
     }
   }
+
+  // Highlight last discard
+  if(G.lastDiscard){
+    const ch=tChar(G.lastDiscard);
+    const colr=SUIT_COLORS[G.lastDiscard.suit]||'#333';
+    cx.shadowColor='rgba(255,200,0,0.5)';cx.shadowBlur=16;cx.shadowOffsetY=0;
+    drawTile(w/2-20,h/2-27,ch,false,true,colr,40,54);
+    cx.shadowBlur=0;
+    // glow ring
+    cx.strokeStyle='rgba(255,200,0,0.3)';cx.lineWidth=2;
+    rrc(w/2-22,h/2-29,44,58,6);cx.stroke();
+  }
 }
 
-function showMsg(text,time){
+// ============================================================
+//  UI HELPERS
+// ============================================================
+function showMsg(title,sub,dur){
   const el=document.getElementById('msg');
-  el.textContent=text;
+  el.innerHTML=title+(sub?'<small>'+sub+'</small>':'');
   el.classList.add('show');
-  G.msgTimer=time||2000;
+  if(G)G.msgTimer=dur||2000;
 }
-
+function hideUI(){document.getElementById('ui').classList.remove('show')}
 function showActionUI(responses){
   const ui=document.getElementById('ui');
   ui.classList.add('show');
-  document.getElementById('btnHu').style.display='none';
-  document.getElementById('btnPung').style.display='none';
-  document.getElementById('btnKong').style.display='none';
+  for(const id of['btnHu','btnPung','btnKong']) document.getElementById(id).style.display='none';
   document.getElementById('btnPass').style.display='inline-block';
 
-  // Auto-pass after 10 seconds
-  G.responseTimer=10000;
-
-  const hasHu=responses.some(r=>r.action==='hu');
-  const hasPung=responses.some(r=>r.action==='pung');
-  const hasKong=responses.some(r=>r.action==='kong');
-
+  if(responses.some(r=>r.action==='hu')) document.getElementById('btnHu').style.display='inline-block';
+  if(responses.some(r=>r.action==='pung')) document.getElementById('btnPung').style.display='inline-block';
+  if(responses.some(r=>r.action==='kong')) document.getElementById('btnKong').style.display='inline-block';
   // Check concealed kong
-  const ck=canConcealedKong(0); // check player's hand
-
-  if(hasHu) document.getElementById('btnHu').style.display='inline-block';
-  if(hasPung) document.getElementById('btnPung').style.display='inline-block';
-  if(hasKong||ck) document.getElementById('btnKong').style.display='inline-block';
+  if(G&&canConcealedKong()) document.getElementById('btnKong').style.display='inline-block';
 }
-
-function hideUI(){document.getElementById('ui').classList.remove('show')}
+function canConcealedKong(){
+  if(!G)return null;
+  const c=countIds(G.hands[0]);
+  for(const id of Object.keys(c)) if(c[id]>=4) return id;
+  return null;
+}
 
 // ============================================================
 //  UI ACTIONS
 // ============================================================
 document.getElementById('btnHu').addEventListener('click',()=>{
-  if(G.phase!=='response'||G.responsePlayer!==0) return;
+  if(!G||G.phase!=='response'||G.responsePlayer!==0) return;
   const r=G.responses.find(r=>r.player===0&&r.action==='hu');
-  if(r) executeHu(0,r.from,r.tile);
+  if(r)doHu(0,r.from,r.tile);
   hideUI();
 });
-
 document.getElementById('btnPung').addEventListener('click',()=>{
-  if(G.phase!=='response'||G.responsePlayer!==0) return;
+  if(!G||G.phase!=='response'||G.responsePlayer!==0) return;
   const r=G.responses.find(r=>r.player===0&&r.action==='pung');
-  if(r){executeMeld(0,'pung',r.tile,r.from);hideUI()}
+  if(r){hideUI();doMeld(0,'pung',r.tile,r.from)}
 });
-
 document.getElementById('btnKong').addEventListener('click',()=>{
-  if(G.phase!=='response'||G.responsePlayer!==0) return;
+  if(!G||G.phase!=='response'||G.responsePlayer!==0) return;
   const r=G.responses.find(r=>r.player===0&&r.action==='kong');
-  if(r){executeMeld(0,'kong',r.tile,r.from);hideUI();return}
-
+  if(r){hideUI();doMeld(0,'kong',r.tile,r.from);return}
   // Concealed kong
-  const ck=canConcealedKong(0);
+  const ck=canConcealedKong();
   if(ck){
-    const tileVal=ck;
-    let removed=0;
-    G.hands[0]=G.hands[0].filter(t=>{
-      if(t.id===tileVal&&removed<4){removed++;return false}
-      return true;
-    });
-    G.melds[0].push({type:'kong',tiles:Array(4).fill().map(()=>({suit:tileVal.replace(/\d+/,''),val:parseInt(tileVal.replace(/\D/g,'')),id:tileVal})),from:0});
-    if(G.wall.length>0){
-      const rep=G.wall.pop();
-      G.hands[0].push(rep);tileSort(G.hands[0]);
-    }
-    showMsg('暗杠！',800);
-    G.phase='draw';
-    G.selected=-1;
-    hideUI();
-    G.current=0;
-    nextTurn();
+    const olen=G.hands[0].length;
+    let rm=0;
+    G.hands[0]=G.hands[0].filter(t=>{if(t.id===ck&&rm<4){rm++;return false}return true});
+    G.melds[0].push({type:'kong',tiles:Array(4).fill({suit:ck.replace(/\d+/,''),val:parseInt(ck.replace(/\D/g,'')),id:ck}),from:0});
+    if(G.wall.length>0){const rp=G.wall.pop();G.hands[0].push(rp);tSort(G.hands[0])}
+    showMsg('暗杠！','',1000);
+    G.phase='discard';G.selected=-1;hideUI();
+    G.responses=[];G.responsePlayer=-1;
   }
 });
-
 document.getElementById('btnPass').addEventListener('click',()=>{
-  if(G.phase!=='response'||G.responsePlayer!==0) return;
+  if(!G||G.phase!=='response'||G.responsePlayer!==0) return;
   hideUI();
-  // Remove player's responses, process AI's
   G.responses=G.responses.filter(r=>r.player!==0);
   if(G.responses.length>0){
-    const r=G.responses[0];
-    G.responsePlayer=r.player;
-    if(r.action==='hu'){executeHu(r.player,r.from,r.tile);return}
-    executeMeld(r.player,r.action,r.tile,r.from);
+    const r=G.responses[0];G.responsePlayer=r.player;
+    if(r.action==='hu'){doHu(r.player,r.from,r.tile);return}
+    doMeld(r.player,r.action,r.tile,r.from);
   }else{
+    G.responsePlayer=-1;
     advanceTurn();
   }
 });
 
-// Click on canvas to select/discard tiles
+// Click on canvas
 C.addEventListener('click',(e)=>{
-  if(G.phase==='ended'){
-    initGame();return;
-  }
+  if(!G) return;
+  if(G.phase==='ended'){initGame();return}
   if(G.phase!=='discard'||G.current!==0) return;
 
   const rect=C.getBoundingClientRect();
   const mx=e.clientX-rect.left,my=e.clientY-rect.top;
-
-  const hand=G.hands[0];
+  const h=G.hands[0];
   const tw=44,gap=4;
-  const totalW=hand.length*(tw+gap)-gap;
-  const startX=(W()-totalW)/2;
-  const startY=H()-62-58;
+  const tw2=tw+gap;
+  const total=h.length*tw2-gap;
+  const sx=(W()-total)/2;
+  const sy=H()-60-58;
 
-  // Check which tile was clicked
-  for(let i=0;i<hand.length;i++){
-    const x=startX+i*(tw+gap),y=startY;
+  for(let i=0;i<h.length;i++){
+    const x=sx+i*tw2,y=sy;
     if(mx>=x&&mx<=x+tw&&my>=y&&my<=y+58){
-      if(G.selected===i){
-        // Second click: discard
-        playerDiscard(i);
-      }else{
-        G.selected=i;
-      }
+      if(G.selected===i) playerDiscard(i);
+      else G.selected=i;
       return;
     }
   }
-  // Click elsewhere: deselect
   G.selected=-1;
 });
 
-// Self-draw hu with keyboard
+// Keyboard
 document.addEventListener('keydown',(e)=>{
-  if((e.key==='h'||e.key==='H')&&G.phase==='discard'&&G.current===0&&G.canSelfDrawHu){
-    executeHu(0,0,null);
+  if((e.key==='h'||e.key==='H')&&G&&G.phase==='discard'&&G.current===0&&G.canSelfDrawHu){
+    if(checkHu(G.hands[0])){doHu(0,0,null);hideUI()}
   }
-  if(e.key==='r'||e.key==='R'){if(G.phase==='ended')initGame()}
+  if((e.key==='r'||e.key==='R')&&G&&G.phase==='ended')initGame();
+  if(e.key===' '&&G&&G.phase==='discard'&&G.current===0&&G.selected>=0){
+    playerDiscard(G.selected);
+  }
 });
 
 // ============================================================
 //  START
 // ============================================================
 initGame();
-requestAnimationFrame(loop);
+requestAnimationFrame(gameLoop);
 </script>
 </body>
 </html>
