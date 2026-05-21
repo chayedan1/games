@@ -1,0 +1,3428 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VoxelCraft - 3D 网页沙盒游戏</title>
+<!-- 引入 Outfit 与 Inter 字体 -->
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<!-- 引入 Three.js -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+<style>
+  :root {
+    --primary: #10b981;
+    --primary-hover: #059669;
+    --primary-glow: rgba(16, 185, 129, 0.4);
+    --bg-dark: #0f172a;
+    --bg-card: rgba(30, 41, 59, 0.7);
+    --border-color: rgba(255, 255, 255, 0.1);
+    --text-main: #f8fafc;
+    --text-muted: #94a3b8;
+  }
+
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-drag: none;
+  }
+
+  body, html {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: var(--bg-dark);
+    font-family: 'Inter', sans-serif;
+    color: var(--text-main);
+  }
+
+  /* 核心 Canvas */
+  #game-canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  /* 通用磨砂玻璃样式 */
+  .glass-panel {
+    background: var(--bg-card);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid var(--border-color);
+    border-radius: 16px;
+    box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+  }
+
+  /* ================== 主菜单 ================== */
+  #main-menu {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 100;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    background: radial-gradient(circle at center, #1e293b 0%, #0f172a 100%);
+    transition: opacity 0.5s ease, visibility 0.5s ease;
+  }
+
+  #main-menu.hidden {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  .menu-content {
+    width: 90%;
+    max-width: 640px;
+    padding: 40px;
+    text-align: center;
+    animation: fadeIn 0.8s ease-out;
+  }
+
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(20px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .game-title {
+    font-family: 'Outfit', sans-serif;
+    font-size: 48px;
+    font-weight: 800;
+    background: linear-gradient(135deg, #34d399 0%, #059669 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    margin-bottom: 8px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    text-shadow: 0 4px 12px rgba(16, 185, 129, 0.2);
+  }
+
+  .game-subtitle {
+    font-size: 16px;
+    color: var(--text-muted);
+    margin-bottom: 32px;
+  }
+
+  .settings-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 20px;
+    text-align: left;
+    margin-bottom: 36px;
+  }
+
+  .setting-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .setting-group label {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+  }
+
+  .setting-group select, .setting-group input {
+    width: 100%;
+    height: 46px;
+    background: rgba(15, 23, 42, 0.6);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 8px;
+    color: var(--text-main);
+    padding: 0 16px;
+    font-size: 14px;
+    font-family: inherit;
+    outline: none;
+    cursor: pointer;
+    transition: all 0.3s;
+  }
+
+  .setting-group select:focus, .setting-group select:hover {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.15);
+  }
+
+  .btn-launch {
+    width: 100%;
+    height: 56px;
+    background: var(--primary);
+    border: none;
+    border-radius: 12px;
+    color: #fff;
+    font-family: 'Outfit', sans-serif;
+    font-size: 18px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.3s;
+    box-shadow: 0 4px 20px var(--primary-glow);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+  }
+
+  .btn-launch:hover {
+    background: var(--primary-hover);
+    transform: translateY(-2px);
+    box-shadow: 0 8px 30px var(--primary-glow);
+  }
+
+  .btn-launch:active {
+    transform: translateY(0);
+  }
+
+  /* ================== 游戏内 HUD ================== */
+  #game-hud {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 10;
+    pointer-events: none; /* 让鼠标穿透HUD直接到Canvas */
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 24px;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.3s ease;
+  }
+
+  #game-hud.active {
+    opacity: 1;
+    visibility: visible;
+  }
+
+  /* 准星 */
+  .crosshair {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 16px;
+    height: 16px;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+  }
+  .crosshair::before, .crosshair::after {
+    content: '';
+    position: absolute;
+    background: rgba(255, 255, 255, 0.8);
+    box-shadow: 0 0 2px rgba(0,0,0,0.5);
+  }
+  .crosshair::before {
+    top: 7px; left: 0; width: 16px; height: 2px;
+  }
+  .crosshair::after {
+    top: 0; left: 7px; width: 2px; height: 16px;
+  }
+
+  /* 顶部状态面板 */
+  .hud-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    width: 100%;
+  }
+
+  .stats-panel {
+    padding: 12px 18px;
+    font-family: monospace;
+    font-size: 13px;
+    line-height: 1.6;
+    color: rgba(255, 255, 255, 0.9);
+  }
+
+  .quick-actions {
+    display: flex;
+    gap: 10px;
+    pointer-events: auto; /* 允许点击按钮 */
+  }
+
+  .hud-btn {
+    height: 38px;
+    padding: 0 16px;
+    background: rgba(30, 41, 59, 0.6);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    color: var(--text-main);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    backdrop-filter: blur(8px);
+    transition: all 0.2s;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .hud-btn:hover {
+    background: rgba(16, 185, 129, 0.2);
+    border-color: var(--primary);
+  }
+
+  /* 底部状态、快捷栏与血条 */
+  .hud-bottom {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+  }
+
+  /* 血量与饥饿度 */
+  .survival-bars {
+    display: flex;
+    justify-content: space-between;
+    width: 320px;
+    pointer-events: auto;
+  }
+
+  .bar-container {
+    display: flex;
+    gap: 3px;
+  }
+
+  .heart, .hunger-icon {
+    font-size: 16px;
+    filter: drop-shadow(0 1px 2px rgba(0,0,0,0.5));
+    transition: transform 0.1s ease;
+  }
+  .heart.damaged {
+    animation: hurtShake 0.4s ease;
+  }
+  @keyframes hurtShake {
+    0%, 100% { transform: scale(1) translateX(0); }
+    20%, 60% { transform: scale(1.2) translateX(-2px); }
+    40%, 80% { transform: scale(1.2) translateX(2px); }
+  }
+
+  /* 快捷栏 */
+  .hotbar {
+    display: flex;
+    padding: 8px;
+    gap: 6px;
+    border-radius: 12px;
+    pointer-events: auto;
+  }
+
+  .hotbar-slot {
+    width: 48px;
+    height: 48px;
+    border-radius: 8px;
+    background: rgba(15, 23, 42, 0.5);
+    border: 2px solid transparent;
+    cursor: pointer;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s;
+  }
+
+  .hotbar-slot:hover {
+    background: rgba(255,255,255,0.05);
+  }
+
+  .hotbar-slot.active {
+    border-color: var(--primary);
+    box-shadow: 0 0 10px var(--primary-glow);
+    background: rgba(16, 185, 129, 0.15);
+  }
+
+  .hotbar-slot canvas {
+    width: 36px;
+    height: 36px;
+    image-rendering: pixelated;
+  }
+
+  .slot-num {
+    position: absolute;
+    bottom: 2px;
+    right: 4px;
+    font-size: 10px;
+    font-weight: 700;
+    color: rgba(255,255,255,0.5);
+    font-family: monospace;
+  }
+
+  .active-item-name {
+    height: 20px;
+    font-size: 14px;
+    font-weight: 600;
+    color: #fff;
+    text-shadow: 0 2px 4px rgba(0,0,0,0.8);
+    opacity: 0;
+    transform: translateY(5px);
+    transition: all 0.2s;
+  }
+  .active-item-name.visible {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  /* 帮助操作说明(左下角) */
+  .controls-hint {
+    position: absolute;
+    bottom: 24px;
+    left: 24px;
+    padding: 14px 18px;
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.75);
+    line-height: 1.7;
+    pointer-events: auto;
+  }
+  .controls-hint h4 {
+    margin-bottom: 6px;
+    font-weight: 600;
+    color: var(--primary);
+  }
+
+  /* ================== 背包弹窗 ================== */
+  #inventory-overlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 120;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    background: rgba(15, 23, 42, 0.7);
+    opacity: 0;
+    visibility: hidden;
+    transition: all 0.3s ease;
+  }
+  #inventory-overlay.active {
+    opacity: 1;
+    visibility: visible;
+  }
+
+  .inventory-card {
+    width: 90%;
+    max-width: 480px;
+    padding: 32px;
+  }
+
+  .inventory-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 24px;
+  }
+  .inventory-header h3 {
+    font-family: 'Outfit', sans-serif;
+    font-size: 22px;
+    font-weight: 700;
+  }
+  .btn-close {
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    font-size: 24px;
+    cursor: pointer;
+    transition: color 0.2s;
+  }
+  .btn-close:hover {
+    color: #fff;
+  }
+
+  .inventory-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    max-height: 300px;
+    overflow-y: auto;
+    padding-right: 8px;
+  }
+  .inventory-grid::-webkit-scrollbar {
+    width: 6px;
+  }
+  .inventory-grid::-webkit-scrollbar-thumb {
+    background: rgba(255,255,255,0.1);
+    border-radius: 3px;
+  }
+
+  .inventory-item {
+    aspect-ratio: 1;
+    border-radius: 12px;
+    background: rgba(15, 23, 42, 0.6);
+    border: 1px solid var(--border-color);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 10px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .inventory-item:hover {
+    background: rgba(16, 185, 129, 0.1);
+    border-color: var(--primary);
+    transform: translateY(-2px);
+  }
+  .inventory-item canvas {
+    width: 48px;
+    height: 48px;
+    image-rendering: pixelated;
+    margin-bottom: 6px;
+  }
+  .inventory-item span {
+    font-size: 11px;
+    color: var(--text-muted);
+    text-align: center;
+  }
+
+  /* ================== 暂停/ESC 菜单 ================== */
+  #pause-menu {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 110;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    background: rgba(15, 23, 42, 0.75);
+    opacity: 0;
+    visibility: hidden;
+    transition: all 0.3s ease;
+  }
+  #pause-menu.active {
+    opacity: 1;
+    visibility: visible;
+  }
+
+  .pause-content {
+    width: 320px;
+    padding: 36px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    text-align: center;
+  }
+
+  .pause-title {
+    font-family: 'Outfit', sans-serif;
+    font-size: 26px;
+    font-weight: 700;
+    margin-bottom: 12px;
+    color: var(--primary);
+  }
+
+  .pause-btn {
+    width: 100%;
+    height: 46px;
+    background: rgba(255,255,255,0.05);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    color: var(--text-main);
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .pause-btn:hover {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #fff;
+    transform: translateY(-1px);
+  }
+  .pause-btn.danger:hover {
+    background: #ef4444;
+    border-color: #ef4444;
+  }
+
+  /* ================== 死亡界面 ================== */
+  #death-screen {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 130;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    background: rgba(239, 68, 68, 0.25);
+    backdrop-filter: blur(8px);
+    opacity: 0;
+    visibility: hidden;
+    transition: all 0.5s ease;
+  }
+  #death-screen.active {
+    opacity: 1;
+    visibility: visible;
+  }
+
+  .death-content {
+    width: 360px;
+    padding: 40px;
+    text-align: center;
+    border: 1px solid rgba(239, 68, 68, 0.3);
+    box-shadow: 0 0 30px rgba(239, 68, 68, 0.2);
+  }
+  .death-title {
+    font-family: 'Outfit', sans-serif;
+    font-size: 40px;
+    font-weight: 800;
+    color: #ef4444;
+    text-shadow: 0 4px 12px rgba(239, 68, 68, 0.4);
+    margin-bottom: 8px;
+  }
+  .death-subtitle {
+    font-size: 14px;
+    color: var(--text-muted);
+    margin-bottom: 32px;
+  }
+
+  /* 水面与岩浆滤镜 */
+  #screen-tint {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 5;
+    pointer-events: none;
+    transition: background-color 0.2s;
+    background-color: transparent;
+  }
+  #screen-tint.water {
+    background-color: rgba(37, 99, 235, 0.35);
+  }
+  #screen-tint.lava {
+    background-color: rgba(220, 38, 38, 0.6);
+  }
+
+  /* 提示浮层 */
+  #toast-container {
+    position: absolute;
+    bottom: 96px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 200;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    pointer-events: none;
+  }
+  .toast {
+    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid rgba(255,255,255,0.1);
+    color: #fff;
+    padding: 8px 18px;
+    border-radius: 20px;
+    font-size: 13px;
+    font-weight: 500;
+    animation: slideUp 0.3s ease-out, fadeOut 0.3s ease-in 2s forwards;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+  }
+  @keyframes slideUp {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes fadeOut {
+    to { opacity: 0; transform: translateY(-10px); }
+  }
+</style>
+</head>
+<body>
+
+  <!-- 3D 游戏容器 -->
+  <canvas id="game-canvas"></canvas>
+
+  <!-- 屏幕环境液体滤镜 -->
+  <div id="screen-tint"></div>
+
+  <!-- 消息提示框 -->
+  <div id="toast-container"></div>
+
+  <!-- ====== 主菜单 ====== -->
+  <div id="main-menu">
+    <div class="menu-content glass-panel">
+      <h1 class="game-title">VoxelCraft</h1>
+      <p class="game-subtitle">基于 Three.js 的 3D 高性能网页沙盒游戏</p>
+
+      <div class="settings-grid">
+        <div class="setting-group">
+          <label>地形风格</label>
+          <select id="map-style">
+            <option value="hills">🟢 绿野丘陵 (Oak Hills)</option>
+            <option value="desert">🟡 荒漠峡谷 (Desert Valley)</option>
+            <option value="snow">⚪ 雪域山脉 (Snowy Mountain)</option>
+            <option value="floating">🔵 空中浮岛 (Floating Islands)</option>
+            <option value="flat">🧱 超平坦 (Flat Grassland)</option>
+          </select>
+        </div>
+        <div class="setting-group">
+          <label>世界天气</label>
+          <select id="map-weather">
+            <option value="sunny">☀️ 晴空万里</option>
+            <option value="rain">🌧️ 阴雨绵绵</option>
+            <option value="snow">❄️ 瑞雪纷飞</option>
+          </select>
+        </div>
+        <div class="setting-group">
+          <label>游戏模式</label>
+          <select id="game-mode">
+            <option value="creative">🛠️ 创造模式 (无限飞行 & 无敌)</option>
+            <option value="survival">❤️ 生存模式 (血条/跌落/溺水/岩浆)</option>
+          </select>
+        </div>
+        <div class="setting-group">
+          <label>环境音乐</label>
+          <select id="bgm-toggle">
+            <option value="on">🔊 开启 procedural 钢琴曲</option>
+            <option value="off">🔇 关闭背景音乐</option>
+          </select>
+        </div>
+      </div>
+
+      <button class="btn-launch" id="btn-start">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 3l14 9-14 9V3z"/></svg>
+        生成世界并启动
+      </button>
+    </div>
+  </div>
+
+  <!-- ====== 游戏内 HUD ====== -->
+  <div id="game-hud">
+    <div class="crosshair"></div>
+
+    <!-- HUD 顶部 -->
+    <div class="hud-top">
+      <div class="stats-panel glass-panel" id="hud-stats">
+        FPS: 60<br>
+        坐标: X: 0, Y: 12, Z: 0<br>
+        方块: 0<br>
+        状态: 正在行走
+      </div>
+
+      <div class="quick-actions">
+        <button class="hud-btn" id="hud-btn-fly" title="空格双击/此按钮切换飞行">
+          ✈️ 飞行: 关
+        </button>
+        <button class="hud-btn" id="hud-btn-weather">
+          ⛅ 天气切换
+        </button>
+        <button class="hud-btn" id="hud-btn-save">
+          💾 保存世界
+        </button>
+        <button class="hud-btn" id="hud-btn-bag">
+          🎒 备用背包 (E)
+        </button>
+      </div>
+    </div>
+
+    <!-- 操作提示说明(左下角) -->
+    <div class="controls-hint glass-panel">
+      <h4>控制说明:</h4>
+      • 移动: <b>W / A / S / D</b><br>
+      • 跳跃 / 游泳: <b>Space</b><br>
+      • 飞行下降 / 潜行: <b>Shift</b><br>
+      • 双击空格: <b>开启/关闭飞行</b><br>
+      • 左键: <b>破坏方块</b> (点击TNT激活)<br>
+      • 右键: <b>放置方块</b><br>
+      • 切换方块: <b>1 - 9</b> 键 / 滚轮<br>
+      • 背包 / 暂停: <b>E键</b>背包 / <b>ESC</b>暂停
+    </div>
+
+    <!-- HUD 底部 -->
+    <div class="hud-bottom">
+      <div class="active-item-name" id="hud-item-name">钻石块</div>
+
+      <!-- 生存模式属性条 -->
+      <div class="survival-bars" id="hud-survival-bars" style="display:none;">
+        <div class="bar-container" id="hearts-bar">
+          <!-- 10个心形图标由JS填充 -->
+        </div>
+        <div class="bar-container" id="hunger-bar">
+          <!-- 10个饥饿图标由JS填充 -->
+        </div>
+      </div>
+
+      <!-- 快捷栏 -->
+      <div class="hotbar glass-panel" id="hud-hotbar">
+        <!-- 9个插槽由JS填充 -->
+      </div>
+    </div>
+  </div>
+
+  <!-- ====== 背包弹窗 ====== -->
+  <div id="inventory-overlay">
+    <div class="inventory-card glass-panel">
+      <div class="inventory-header">
+        <h3>全方块选择</h3>
+        <button class="btn-close" id="btn-close-inventory">×</button>
+      </div>
+      <div class="inventory-grid" id="inventory-items-grid">
+        <!-- 所有可用方块卡片 -->
+      </div>
+      <div style="margin-top: 20px; font-size: 12px; color: var(--text-muted); text-align: center;">
+        点击方块可将当前选择绑定至底部快捷栏激活格
+      </div>
+    </div>
+  </div>
+
+  <!-- ====== 暂停/ESC 菜单 ====== -->
+  <div id="pause-menu">
+    <div class="pause-content glass-panel">
+      <h3 class="pause-title">游戏已暂停</h3>
+      <button class="pause-btn" id="btn-resume">恢复游戏 (ESC)</button>
+      <button class="pause-btn" id="btn-save-world">💾 保存当前世界</button>
+      <button class="pause-btn" id="btn-load-world">📂 读取上次世界</button>
+      <button class="pause-btn" id="btn-export-world">📥 导出世界 (JSON)</button>
+      <button class="pause-btn" id="btn-import-world">📤 导入世界文件</button>
+      <button class="pause-btn danger" id="btn-exit">🚪 返回主菜单</button>
+    </div>
+  </div>
+
+  <!-- ====== 死亡界面 ====== -->
+  <div id="death-screen">
+    <div class="death-content glass-panel">
+      <h2 class="death-title">你死了！</h2>
+      <p class="death-subtitle">从高处坠落，或是岩浆过于温暖...</p>
+      <button class="pause-btn" id="btn-respawn" style="background: var(--primary); border: none;">重新复活</button>
+      <button class="pause-btn" id="btn-death-exit" style="margin-top: 10px;">回到主菜单</button>
+    </div>
+  </div>
+
+  <!-- 用于导入世界的文件输入框(隐蔽) -->
+  <input type="file" id="import-file-input" style="display:none;" accept=".json">
+
+  <!-- ==================== JS GAME LOGIC ==================== -->
+  <script>
+    // --- 随机数生成器 ---
+    function mulberry32(a) {
+      return function() {
+        let t = a += 0x6D2B79F5;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      }
+    }
+    let rand = mulberry32(8888);
+
+    // --- 简单的2D Value Noise---
+    const noise2D = (function() {
+      const size = 256;
+      const mask = size - 1;
+      const p = new Uint8Array(size * 2);
+      for (let i = 0; i < size; i++) {
+        p[i] = Math.floor(rand() * 256);
+        p[size + i] = p[i];
+      }
+      function fade(t) { return t * t * t * (t * (t * 6 - 15) + 10); }
+      function lerp(t, a, b) { return a + t * (b - a); }
+      function grad(hash, x, y) {
+        const h = hash & 7;
+        const u = h < 4 ? x : y;
+        const v = h < 4 ? y : x;
+        return ((h & 1) ? -u : u) + ((h & 2) ? -2.0 * v : 2.0 * v);
+      }
+      return function(x, y) {
+        const X = Math.floor(x) & mask;
+        const Y = Math.floor(y) & mask;
+        x -= Math.floor(x);
+        y -= Math.floor(y);
+        const u = fade(x);
+        const v = fade(y);
+        const A = p[X] + Y;
+        const B = p[X + 1] + Y;
+        return lerp(v, 
+          lerp(u, grad(p[A], x, y), grad(p[B], x - 1, y)),
+          lerp(u, grad(p[A + 1], x, y - 1), grad(p[B + 1], x - 1, y - 1))
+        ) * 0.5 + 0.5;
+      };
+    })();
+
+    // ==================== 音效与合成器 (Web Audio API) ====================
+    let audioCtx = null;
+    let bgmNode = null;
+    let bgmIntervalId = null;
+
+    function initAudio() {
+      if (audioCtx) return;
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+
+    // 播放合成音效
+    function playSynthSound(type) {
+      if (!audioCtx) return;
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+
+      const dest = audioCtx.destination;
+      const now = audioCtx.currentTime;
+
+      if (type === 'break') {
+        // 破碎声 (噪声 + 物理敲击)
+        const bufferSize = audioCtx.sampleRate * 0.08;
+        const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+          data[i] = Math.random() * 2 - 1;
+        }
+        const noise = audioCtx.createBufferSource();
+        noise.buffer = buffer;
+
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(300, now);
+        filter.Q.setValueAtTime(2, now);
+
+        const gainNode = audioCtx.createGain();
+        gainNode.gain.setValueAtTime(0.3, now);
+        gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.08);
+
+        noise.connect(filter);
+        filter.connect(gainNode);
+        gainNode.connect(dest);
+        noise.start(now);
+
+        // 低频打击
+        const osc = audioCtx.createOscillator();
+        const oscGain = audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(90, now);
+        osc.frequency.exponentialRampToValueAtTime(30, now + 0.08);
+        oscGain.gain.setValueAtTime(0.4, now);
+        oscGain.gain.exponentialRampToValueAtTime(0.01, now + 0.08);
+        osc.connect(oscGain);
+        oscGain.connect(dest);
+        osc.start(now);
+        osc.stop(now + 0.08);
+
+      } else if (type === 'place') {
+        // 放置声 (清脆气泡感)
+        const osc = audioCtx.createOscillator();
+        const gainNode = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(140, now);
+        osc.frequency.exponentialRampToValueAtTime(60, now + 0.05);
+
+        gainNode.gain.setValueAtTime(0.25, now);
+        gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.05);
+
+        osc.connect(gainNode);
+        gainNode.connect(dest);
+        osc.start(now);
+        osc.stop(now + 0.05);
+
+      } else if (type === 'jump') {
+        // 跳跃声
+        const osc = audioCtx.createOscillator();
+        const gainNode = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(80, now);
+        osc.frequency.linearRampToValueAtTime(160, now + 0.12);
+
+        gainNode.gain.setValueAtTime(0.12, now);
+        gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.12);
+
+        osc.connect(gainNode);
+        gainNode.connect(dest);
+        osc.start(now);
+        osc.stop(now + 0.12);
+
+      } else if (type === 'hurt') {
+        // 玩家受伤 (类似老版本MC受创)
+        const osc = audioCtx.createOscillator();
+        const gainNode = audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(130, now);
+        osc.frequency.linearRampToValueAtTime(60, now + 0.15);
+
+        gainNode.gain.setValueAtTime(0.5, now);
+        gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.15);
+
+        osc.connect(gainNode);
+        gainNode.connect(dest);
+        osc.start(now);
+        osc.stop(now + 0.15);
+
+      } else if (type === 'eat') {
+        // 咀嚼苹果音效
+        const osc = audioCtx.createOscillator();
+        const gainNode = audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(300, now);
+        osc.frequency.linearRampToValueAtTime(80, now + 0.1);
+
+        gainNode.gain.setValueAtTime(0.2, now);
+        gainNode.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+
+        osc.connect(gainNode);
+        gainNode.connect(dest);
+        osc.start(now);
+        osc.stop(now + 0.1);
+
+      } else if (type === 'swim') {
+        // 游泳划水声
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(50, now);
+        osc.frequency.exponentialRampToValueAtTime(100, now + 0.2);
+        gain.gain.setValueAtTime(0.15, now);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
+        osc.connect(gain);
+        gain.connect(dest);
+        osc.start(now);
+        osc.stop(now + 0.2);
+
+      } else if (type === 'tnt-fuse') {
+        // TNT 倒计时滋滋声
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(800, now);
+        osc.frequency.setValueAtTime(0, now + 0.05); // 断续声
+        osc.frequency.setValueAtTime(800, now + 0.1);
+        gain.gain.setValueAtTime(0.1, now);
+        gain.gain.exponentialRampToValueAtTime(0.01, now + 0.2);
+        osc.connect(gain);
+        gain.connect(dest);
+        osc.start(now);
+        osc.stop(now + 0.2);
+
+      } else if (type === 'explosion') {
+        // TNT 剧烈爆炸
+        // 极重低音
+        const subOsc = audioCtx.createOscillator();
+        const subGain = audioCtx.createGain();
+        subOsc.type = 'sine';
+        subOsc.frequency.setValueAtTime(60, now);
+        subOsc.frequency.exponentialRampToValueAtTime(10, now + 1.2);
+        subGain.gain.setValueAtTime(0.9, now);
+        subGain.gain.exponentialRampToValueAtTime(0.01, now + 1.2);
+        subOsc.connect(subGain);
+        subGain.connect(dest);
+        subOsc.start(now);
+        subOsc.stop(now + 1.2);
+
+        // 宽频白噪音模拟烈火气浪
+        const bufferSize = audioCtx.sampleRate * 1.5;
+        const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+          data[i] = Math.random() * 2 - 1;
+        }
+        const noise = audioCtx.createBufferSource();
+        noise.buffer = buffer;
+
+        const lpFilter = audioCtx.createBiquadFilter();
+        lpFilter.type = 'lowpass';
+        lpFilter.frequency.setValueAtTime(250, now);
+        lpFilter.frequency.exponentialRampToValueAtTime(40, now + 1.5);
+
+        const noiseGain = audioCtx.createGain();
+        noiseGain.gain.setValueAtTime(0.8, now);
+        noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 1.5);
+
+        noise.connect(lpFilter);
+        lpFilter.connect(noiseGain);
+        noiseGain.connect(dest);
+        noise.start(now);
+      }
+    }
+
+    // 播放行走脚步声
+    function playFootstep(blockType) {
+      if (!audioCtx) return;
+      const now = audioCtx.currentTime;
+      const dest = audioCtx.destination;
+      
+      const bufferSize = audioCtx.sampleRate * 0.05;
+      const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+
+      const noise = audioCtx.createBufferSource();
+      noise.buffer = buffer;
+      const filter = audioCtx.createBiquadFilter();
+      const gain = audioCtx.createGain();
+
+      if (blockType === 'stone' || blockType === 'brick' || blockType === 'bedrock') {
+        // 石头脚步：干脆，低频低通
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(250, now);
+        gain.gain.setValueAtTime(0.08, now);
+      } else if (blockType === 'sand') {
+        // 沙子脚步：沙沙作响，中频带通
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(500, now);
+        filter.Q.setValueAtTime(3, now);
+        gain.gain.setValueAtTime(0.12, now);
+      } else {
+        // 泥土/草：软乎，高频略低通
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(400, now);
+        gain.gain.setValueAtTime(0.06, now);
+      }
+      
+      gain.gain.exponentialRampToValueAtTime(0.005, now + 0.05);
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(dest);
+      noise.start(now);
+    }
+
+    // 优美的 procedural 背景轻音乐 (Minecraft style 钢琴琶音)
+    function startAmbientBGM() {
+      initAudio();
+      if (!audioCtx) return;
+      stopAmbientBGM();
+
+      const chords = [
+        [48, 52, 55, 59], // Cmaj7 (C3, E3, G3, B3)
+        [41, 45, 48, 52], // Fmaj7 (F2, A2, C3, E3)
+        [43, 47, 50, 54], // Gmaj7 (G2, B2, D3, F#3)
+        [45, 48, 52, 55]  // Am7 (A2, C3, E3, G3)
+      ];
+
+      function playNote(midi, time, duration, volume = 0.05) {
+        const freq = 440 * Math.pow(2, (midi - 69) / 12);
+        const osc = audioCtx.createOscillator();
+        const gainNode = audioCtx.createGain();
+
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, time);
+
+        // 缓慢的包络：慢起慢落
+        gainNode.gain.setValueAtTime(0, time);
+        gainNode.gain.linearRampToValueAtTime(volume, time + 0.6); // 慢起
+        gainNode.gain.setValueAtTime(volume, time + duration - 1.2);
+        gainNode.gain.exponentialRampToValueAtTime(0.0001, time + duration); // 漫长衰减
+
+        osc.connect(gainNode);
+        gainNode.connect(audioCtx.destination);
+        osc.start(time);
+        osc.stop(time + duration);
+      }
+
+      function triggerChordSequence() {
+        const now = audioCtx.currentTime;
+        const chord = chords[Math.floor(Math.random() * chords.length)];
+        // 弹奏低音根音
+        playNote(chord[0] - 12, now, 8.0, 0.04);
+
+        // 琶音弹奏上面的音符
+        let delay = 0;
+        chord.forEach(midi => {
+          playNote(midi, now + delay, 6.0, 0.03);
+          delay += 0.8 + Math.random() * 0.4;
+        });
+
+        // 偶尔加点高空旋律音
+        if (Math.random() > 0.4) {
+          const melodyNotes = [67, 69, 71, 74, 76];
+          const randMelody = melodyNotes[Math.floor(Math.random() * melodyNotes.length)];
+          playNote(randMelody, now + 3.0, 4.0, 0.02);
+        }
+      }
+
+      // 首次立即弹奏
+      triggerChordSequence();
+      // 每过14秒生成一次和弦
+      bgmIntervalId = setInterval(triggerChordSequence, 14000);
+    }
+
+    function stopAmbientBGM() {
+      if (bgmIntervalId) {
+        clearInterval(bgmIntervalId);
+        bgmIntervalId = null;
+      }
+    }
+
+
+    // ==================== 全局游戏配置与变量 ====================
+    let scene, camera, renderer;
+    let mapStyle = 'hills';
+    let weather = 'sunny';
+    let gameMode = 'creative';
+    let isBgmOn = true;
+
+    // 世界网格范围 (40x24x40)
+    const worldSizeX = 40;
+    const worldSizeY = 24;
+    const worldSizeZ = 40;
+    const halfX = worldSizeX / 2;
+    const halfZ = worldSizeZ / 2;
+    let worldMap = {}; // 网格字典, 键格式: 'x,y,z' -> blockType
+
+    // 优化后的 InstancedMeshes
+    let instancedMeshes = {}; // 'blockType' -> InstancedMesh
+
+    // 纹理材质集合
+    let textures = {};
+    let blockMaterials = {};
+
+    // 玩家数据
+    const player = {
+      pos: new THREE.Vector3(0, 16, 0),
+      vel: new THREE.Vector3(0, 0, 0),
+      yaw: 0,
+      pitch: 0,
+      height: 1.7, // 眼高 (离脚板距离)
+      radius: 0.3,
+      onGround: false,
+      flying: false,
+      speed: 0.07,
+      flySpeed: 0.18,
+      jumpForce: 0.15,
+      health: 20, // 20滴血 (10颗心)
+      hunger: 20, // 20饥饿值 (10个鸡腿)
+      swimForce: 0.035
+    };
+
+    let lastJumpTime = 0;
+    let keyState = {};
+    let walkStepCount = 0; // 脚步声音间隔累加
+
+    // 游戏运行状态
+    let isPaused = false;
+    let isPointerLocked = false;
+    let isInitialized = false;
+
+    // 天气系统粒子
+    let weatherParticles = null;
+
+    // 物理挖掘与破碎粒子
+    let breakParticles = [];
+
+    // TNT 爆炸与火焰粒子
+    let activeTNTs = []; // 存储当前在倒计时的 TNT 网格和时间 {mesh, x, y, z, fuse}
+    let fireParticles = [];
+
+    // 光照
+    let sunLight, sunHelper;
+    let dayCycleProgress = 0.35; // 0=黎明, 0.25=正午, 0.5=黄昏, 0.75=半夜
+    let skyColorTween = new THREE.Color();
+
+    // 快捷栏配置与已选
+    const hotbarSlots = [
+      'grass', 'dirt', 'stone', 'wood', 'leaves',
+      'glass', 'brick', 'gold', 'tnt'
+    ];
+    let selectedHotbarIdx = 0;
+
+    // 全方块定义
+    const blockTypes = {
+      grass: { id: 1, name: '草方块', isSolid: true, textures: { top: 'grass_top', side: 'grass_side', bottom: 'dirt' } },
+      dirt: { id: 2, name: '泥土', isSolid: true, textures: 'dirt' },
+      stone: { id: 3, name: '石头', isSolid: true, textures: 'stone' },
+      bedrock: { id: 4, name: '基岩', isSolid: true, textures: 'bedrock' },
+      wood: { id: 5, name: '橡木原木', isSolid: true, textures: { top: 'wood_top', side: 'wood_side', bottom: 'wood_top' } },
+      leaves: { id: 6, name: '橡木树叶', isSolid: true, textures: 'leaves', transparent: true },
+      glass: { id: 7, name: '玻璃', isSolid: true, textures: 'glass', transparent: true },
+      brick: { id: 8, name: '红砖', isSolid: true, textures: 'brick' },
+      gold: { id: 9, name: '金块', isSolid: true, textures: 'gold' },
+      diamond: { id: 10, name: '钻石块', isSolid: true, textures: 'diamond' },
+      tnt: { id: 11, name: 'TNT', isSolid: true, textures: { top: 'tnt_top', side: 'tnt_side', bottom: 'tnt_top' } },
+      sand: { id: 12, name: '沙子', isSolid: true, textures: 'sand' },
+      cactus: { id: 13, name: '仙人掌', isSolid: true, textures: { top: 'cactus_top', side: 'cactus_side', bottom: 'cactus_top' } },
+      water: { id: 14, name: '水', isSolid: false, textures: 'water', transparent: true, opacity: 0.7 },
+      lava: { id: 15, name: '岩浆', isSolid: false, textures: 'lava', emissive: true }
+    };
+
+
+    // ==================== 1. 像素级纹理动态画布生成 (免去图片加载防网络失败) ====================
+    function generateTextures() {
+      function makeCanvas(width, height) {
+        const c = document.createElement('canvas');
+        c.width = width;
+        c.height = height;
+        return c;
+      }
+
+      // 泥土纹理 (深褐杂点)
+      let c = makeCanvas(16, 16);
+      let ctx = c.getContext('2d');
+      for(let x=0; x<16; x++) {
+        for(let y=0; y<16; y++) {
+          let noise = Math.random() * 30 - 15;
+          ctx.fillStyle = `rgb(${92+noise}, ${64+noise}, ${51+noise})`;
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+      textures['dirt'] = new THREE.CanvasTexture(c);
+
+      // 草顶纹理 (草绿杂点)
+      c = makeCanvas(16, 16);
+      ctx = c.getContext('2d');
+      for(let x=0; x<16; x++) {
+        for(let y=0; y<16; y++) {
+          let noise = Math.random() * 40 - 20;
+          ctx.fillStyle = `rgb(${91+noise}, ${135+noise}, ${49+noise})`;
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+      textures['grass_top'] = new THREE.CanvasTexture(c);
+
+      // 草侧面纹理 (上绿下褐, 像素锯齿齿缝)
+      c = makeCanvas(16, 16);
+      ctx = c.getContext('2d');
+      // 下半部泥土
+      for(let x=0; x<16; x++) {
+        for(let y=0; y<16; y++) {
+          let noise = Math.random() * 30 - 15;
+          ctx.fillStyle = `rgb(${92+noise}, ${64+noise}, ${51+noise})`;
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+      // 上半部草汁悬垂
+      for(let x=0; x<16; x++) {
+        let h = 3 + Math.floor(Math.random() * 4); // 3~6px 随机草深
+        for(let y=0; y<h; y++) {
+          let noise = Math.random() * 40 - 20;
+          ctx.fillStyle = `rgb(${91+noise}, ${135+noise}, ${49+noise})`;
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+      textures['grass_side'] = new THREE.CanvasTexture(c);
+
+      // 石头纹理 (灰色凹凸感)
+      c = makeCanvas(16, 16);
+      ctx = c.getContext('2d');
+      for(let x=0; x<16; x++) {
+        for(let y=0; y<16; y++) {
+          let noise = Math.random() * 30 - 15;
+          ctx.fillStyle = `rgb(${115+noise}, ${115+noise}, ${115+noise})`;
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+      // 加点暗线刻槽
+      ctx.fillStyle = 'rgba(60,60,60,0.5)';
+      ctx.fillRect(0, 4, 16, 1);
+      ctx.fillRect(6, 0, 1, 16);
+      textures['stone'] = new THREE.CanvasTexture(c);
+
+      // 基岩 (灰黑交织)
+      c = makeCanvas(16, 16);
+      ctx = c.getContext('2d');
+      for(let x=0; x<16; x++) {
+        for(let y=0; y<16; y++) {
+          let noise = Math.random() * 60 - 30;
+          ctx.fillStyle = `rgb(${38+noise}, ${38+noise}, ${38+noise})`;
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+      textures['bedrock'] = new THREE.CanvasTexture(c);
+
+      // 树干侧面 (纵向树皮条纹)
+      c = makeCanvas(16, 16);
+      ctx = c.getContext('2d');
+      for(let x=0; x<16; x++) {
+        for(let y=0; y<16; y++) {
+          let noise = Math.random() * 20 - 10;
+          // 纵纹
+          let col = (x % 4 === 0) ? 60 : 100;
+          ctx.fillStyle = `rgb(${col+noise}, ${col*0.6+noise}, ${col*0.4+noise})`;
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+      textures['wood_side'] = new THREE.CanvasTexture(c);
+
+      // 树干顶面 (同心圆年轮)
+      c = makeCanvas(16, 16);
+      ctx = c.getContext('2d');
+      for(let x=0; x<16; x++) {
+        for(let y=0; y<16; y++) {
+          let dx = x - 7.5;
+          let dy = y - 7.5;
+          let dist = Math.sqrt(dx*dx + dy*dy);
+          let ring = Math.floor(dist / 2) % 2;
+          let col = ring === 0 ? 190 : 160;
+          ctx.fillStyle = `rgb(${col}, ${col*0.8}, ${110})`;
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+      textures['wood_top'] = new THREE.CanvasTexture(c);
+
+      // 树叶纹理 (绿叶透空)
+      c = makeCanvas(16, 16);
+      ctx = c.getContext('2d');
+      ctx.fillStyle = 'rgba(0,0,0,0)';
+      ctx.fillRect(0, 0, 16, 16);
+      for(let x=0; x<16; x++) {
+        for(let y=0; y<16; y++) {
+          if (Math.random() > 0.25) {
+            let noise = Math.random() * 30 - 15;
+            ctx.fillStyle = `rgba(${34+noise}, ${139+noise}, ${34+noise}, 0.95)`;
+            ctx.fillRect(x, y, 1, 1);
+          }
+        }
+      }
+      textures['leaves'] = new THREE.CanvasTexture(c);
+
+      // 玻璃纹理 (半透明泛光)
+      c = makeCanvas(16, 16);
+      ctx = c.getContext('2d');
+      ctx.fillStyle = 'rgba(255,255,255,0.05)';
+      ctx.fillRect(0,0,16,16);
+      // 蓝色玻璃框
+      ctx.fillStyle = 'rgba(100, 200, 255, 0.8)';
+      ctx.strokeRect(0.5, 0.5, 15, 15);
+      // 泛光斜杠
+      ctx.fillStyle = 'rgba(255,255,255,0.3)';
+      ctx.beginPath();
+      ctx.moveTo(3, 13); ctx.lineTo(13, 3); ctx.lineTo(14, 4); ctx.lineTo(4, 14);
+      ctx.fill();
+      textures['glass'] = new THREE.CanvasTexture(c);
+
+      // 红砖 (白缝红砖格)
+      c = makeCanvas(16, 16);
+      ctx = c.getContext('2d');
+      ctx.fillStyle = '#b91c1c'; // 红砖底色
+      ctx.fillRect(0, 0, 16, 16);
+      ctx.fillStyle = '#cbd5e1'; // 白灰缝
+      ctx.fillRect(0, 7, 16, 1);
+      ctx.fillRect(0, 15, 16, 1);
+      for (let y = 0; y < 16; y += 8) {
+        let offset = y === 0 ? 4 : 12;
+        ctx.fillRect(offset, y, 1, 8);
+      }
+      textures['brick'] = new THREE.CanvasTexture(c);
+
+      // 金块
+      c = makeCanvas(16, 16);
+      ctx = c.getContext('2d');
+      for(let x=0; x<16; x++) {
+        for(let y=0; y<16; y++) {
+          let noise = Math.random() * 40 - 20;
+          ctx.fillStyle = `rgb(${251+noise}, ${191+noise}, ${36+noise})`;
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+      ctx.fillStyle = '#fef08a';
+      ctx.fillRect(1,1,2,2);
+      ctx.fillRect(13,10,2,2);
+      textures['gold'] = new THREE.CanvasTexture(c);
+
+      // 钻石块
+      c = makeCanvas(16, 16);
+      ctx = c.getContext('2d');
+      for(let x=0; x<16; x++) {
+        for(let y=0; y<16; y++) {
+          let noise = Math.random() * 20 - 10;
+          ctx.fillStyle = `rgb(${147+noise}, ${197+noise}, ${253+noise})`; // 浅蓝底
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+      // 晶莹亮斑
+      ctx.fillStyle = '#22d3ee';
+      ctx.fillRect(3,3,3,3); ctx.fillRect(10,9,3,3);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(4,4,1,1); ctx.fillRect(11,10,1,1);
+      textures['diamond'] = new THREE.CanvasTexture(c);
+
+      // 沙子 (细碎小颗粒)
+      c = makeCanvas(16, 16);
+      ctx = c.getContext('2d');
+      for(let x=0; x<16; x++) {
+        for(let y=0; y<16; y++) {
+          let noise = Math.random() * 20 - 10;
+          ctx.fillStyle = `rgb(${245+noise}, ${222+noise}, ${179+noise})`;
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+      textures['sand'] = new THREE.CanvasTexture(c);
+
+      // 仙人掌侧面
+      c = makeCanvas(16, 16);
+      ctx = c.getContext('2d');
+      ctx.fillStyle = '#065f46';
+      ctx.fillRect(0,0,16,16);
+      // 竖条深绿筋
+      ctx.fillStyle = '#047857';
+      ctx.fillRect(3, 0, 2, 16);
+      ctx.fillRect(11, 0, 2, 16);
+      // 尖刺点
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(1, 4, 1, 1); ctx.fillRect(8, 2, 1, 1); ctx.fillRect(14, 7, 1, 1);
+      ctx.fillRect(5, 10, 1, 1); ctx.fillRect(10, 13, 1, 1);
+      textures['cactus_side'] = new THREE.CanvasTexture(c);
+
+      // 仙人掌顶
+      c = makeCanvas(16, 16);
+      ctx = c.getContext('2d');
+      ctx.fillStyle = '#047857';
+      ctx.fillRect(0,0,16,16);
+      ctx.fillStyle = '#064e3b'; // 深色圆环
+      ctx.beginPath(); ctx.arc(7.5,7.5,5,0,2*Math.PI); ctx.fill();
+      ctx.fillStyle = '#f8fafc'; // 顶部尖刺
+      ctx.fillRect(7, 7, 2, 2);
+      textures['cactus_top'] = new THREE.CanvasTexture(c);
+
+      // TNT侧面 (红白条带+文本)
+      c = makeCanvas(16, 16);
+      ctx = c.getContext('2d');
+      // 炸药条带红白底
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(0,0,16,16);
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(0, 5, 16, 6);
+      // 精细绘制"TNT"字母
+      ctx.fillStyle = '#000000';
+      ctx.font = 'bold 5px sans-serif';
+      ctx.fillText('TNT', 2, 10);
+      textures['tnt_side'] = new THREE.CanvasTexture(c);
+
+      // TNT顶面 (雷管与导火线头)
+      c = makeCanvas(16, 16);
+      ctx = c.getContext('2d');
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(0,0,16,16);
+      ctx.fillStyle = '#000'; // 雷管孔
+      for (let x = 2; x < 16; x += 4) {
+        for (let y = 2; y < 16; y += 4) {
+          ctx.fillRect(x, y, 2, 2);
+        }
+      }
+      textures['tnt_top'] = new THREE.CanvasTexture(c);
+
+      // 水 (半透明波纹)
+      c = makeCanvas(16, 16);
+      ctx = c.getContext('2d');
+      ctx.fillStyle = '#2563eb';
+      ctx.fillRect(0,0,16,16);
+      ctx.fillStyle = '#60a5fa';
+      ctx.fillRect(1, 2, 4, 1);
+      ctx.fillRect(9, 6, 5, 1);
+      ctx.fillRect(3, 11, 6, 1);
+      textures['water'] = new THREE.CanvasTexture(c);
+
+      // 岩浆 (红黄耀眼流光)
+      c = makeCanvas(16, 16);
+      ctx = c.getContext('2d');
+      for(let x=0; x<16; x++) {
+        for(let y=0; y<16; y++) {
+          let noise = Math.random() * 40;
+          ctx.fillStyle = `rgb(${220+noise}, ${38+noise*1.5}, ${0})`;
+          ctx.fillRect(x, y, 1, 1);
+        }
+      }
+      textures['lava'] = new THREE.CanvasTexture(c);
+
+      // 对所有纹理采用NearestFilter，彻底还原MC经典的完美马赛克像素风！
+      for(let name in textures) {
+        textures[name].magFilter = THREE.NearestFilter;
+        textures[name].minFilter = THREE.NearestFilter;
+        textures[name].wrapS = THREE.RepeatWrapping;
+        textures[name].wrapT = THREE.RepeatWrapping;
+      }
+    }
+
+
+    // ==================== 2. 生成 Three.js 标准材质体系 ====================
+    function generateMaterials() {
+      // 预定义各材质参数，半透明方块开启transparent
+      function getMat(texName, customProps={}) {
+        const props = {
+          map: textures[texName],
+          roughness: 0.95,
+          metalness: 0.05,
+          ...customProps
+        };
+        return new THREE.MeshStandardMaterial(props);
+      }
+
+      // 生成所有基础材质
+      blockMaterials['dirt'] = getMat('dirt');
+      blockMaterials['stone'] = getMat('stone');
+      blockMaterials['bedrock'] = getMat('bedrock');
+      blockMaterials['leaves'] = getMat('leaves', { transparent: true, alphaTest: 0.15, side: THREE.DoubleSide });
+      blockMaterials['glass'] = getMat('glass', { transparent: true, opacity: 0.85 });
+      blockMaterials['brick'] = getMat('brick');
+      blockMaterials['gold'] = getMat('gold', { roughness: 0.3, metalness: 0.8 });
+      blockMaterials['diamond'] = getMat('diamond', { roughness: 0.2, metalness: 0.6 });
+      blockMaterials['sand'] = getMat('sand');
+      blockMaterials['water'] = getMat('water', { transparent: true, opacity: 0.65, roughness: 0.1 });
+      blockMaterials['lava'] = getMat('lava', { emissive: new THREE.Color(0xdc2626), emissiveIntensity: 1.0, roughness: 0.9 });
+
+      // 特殊多材质拼装(右、左、上、下、前、后)
+      // 1. 草方块
+      blockMaterials['grass_multi'] = [
+        getMat('grass_side'),
+        getMat('grass_side'),
+        getMat('grass_top'),
+        getMat('dirt'),
+        getMat('grass_side'),
+        getMat('grass_side')
+      ];
+
+      // 2. 橡木原木
+      blockMaterials['wood_multi'] = [
+        getMat('wood_side'),
+        getMat('wood_side'),
+        getMat('wood_top'),
+        getMat('wood_top'),
+        getMat('wood_side'),
+        getMat('wood_side')
+      ];
+
+      // 3. TNT
+      blockMaterials['tnt_multi'] = [
+        getMat('tnt_side'),
+        getMat('tnt_side'),
+        getMat('tnt_top'),
+        getMat('tnt_top'),
+        getMat('tnt_side'),
+        getMat('tnt_side')
+      ];
+
+      // 4. 仙人掌
+      blockMaterials['cactus_multi'] = [
+        getMat('cactus_side'),
+        getMat('cactus_side'),
+        getMat('cactus_top'),
+        getMat('cactus_top'),
+        getMat('cactus_side'),
+        getMat('cactus_side')
+      ];
+    }
+
+
+    // ==================== 3. 2D 画布绘制 3D 风格快捷栏图标 (免去图标加载) ====================
+    function drawVoxelIcon(canvas, blockType) {
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      // 用 Canvas 2D 绘制一个精美的 2.5D 等距透视马赛克方块图标
+      // 顶面颜色、左侧颜色、右侧颜色
+      let cTop, cLeft, cRight;
+
+      if (blockType === 'grass') {
+        cTop = '#5b8731'; cLeft = '#3f5e22'; cRight = '#5c4033';
+      } else if (blockType === 'dirt') {
+        cTop = '#5c4033'; cLeft = '#432e25'; cRight = '#4d352b';
+      } else if (blockType === 'stone') {
+        cTop = '#8f8f8f'; cLeft = '#737373'; cRight = '#808080';
+      } else if (blockType === 'bedrock') {
+        cTop = '#3a3a3a'; cLeft = '#262626'; cRight = '#2e2e2e';
+      } else if (blockType === 'wood') {
+        cTop = '#d2b48c'; cLeft = '#5c4033'; cRight = '#4a3329';
+      } else if (blockType === 'leaves') {
+        cTop = '#22c55e'; cLeft = '#16a34a'; cRight = '#15803d';
+      } else if (blockType === 'glass') {
+        cTop = 'rgba(100, 200, 255, 0.4)'; cLeft = 'rgba(50, 150, 220, 0.4)'; cRight = 'rgba(80, 180, 240, 0.3)';
+      } else if (blockType === 'brick') {
+        cTop = '#ca8a04'; cLeft = '#b91c1c'; cRight = '#991b1b';
+      } else if (blockType === 'gold') {
+        cTop = '#fde047'; cLeft = '#eab308'; cRight = '#ca8a04';
+      } else if (blockType === 'diamond') {
+        cTop = '#93c5fd'; cLeft = '#3b82f6'; cRight = '#2563eb';
+      } else if (blockType === 'tnt') {
+        cTop = '#ef4444'; cLeft = '#dc2626'; cRight = '#b91c1c';
+      } else if (blockType === 'sand') {
+        cTop = '#fef08a'; cLeft = '#facc15'; cRight = '#eab308';
+      } else if (blockType === 'cactus') {
+        cTop = '#059669'; cLeft = '#047857'; cRight = '#065f46';
+      } else if (blockType === 'water') {
+        cTop = '#3b82f6'; cLeft = '#2563eb'; cRight = '#1d4ed8';
+      } else if (blockType === 'lava') {
+        cTop = '#f97316'; cLeft = '#ea580c'; cRight = '#c2410c';
+      } else {
+        cTop = '#ccc'; cLeft = '#aaa'; cRight = '#999';
+      }
+
+      const cx = w / 2;
+      const cy = h / 2;
+      const size = w * 0.32;
+
+      // 绘制等距透视面
+      // 1. 顶面 (菱形)
+      ctx.fillStyle = cTop;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - size * 0.7);
+      ctx.lineTo(cx + size, cy - size * 0.2);
+      ctx.lineTo(cx, cy + size * 0.3);
+      ctx.lineTo(cx - size, cy - size * 0.2);
+      ctx.closePath();
+      ctx.fill();
+
+      // 2. 左侧面
+      ctx.fillStyle = cLeft;
+      ctx.beginPath();
+      ctx.moveTo(cx - size, cy - size * 0.2);
+      ctx.lineTo(cx, cy + size * 0.3);
+      ctx.lineTo(cx, cy + size * 1.0);
+      ctx.lineTo(cx - size, cy + size * 0.5);
+      ctx.closePath();
+      ctx.fill();
+
+      // 3. 右侧面
+      ctx.fillStyle = cRight;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy + size * 0.3);
+      ctx.lineTo(cx + size, cy - size * 0.2);
+      ctx.lineTo(cx + size, cy + size * 0.5);
+      ctx.lineTo(cx, cy + size * 1.0);
+      ctx.closePath();
+      ctx.fill();
+
+      // 加上边棱线条(营造立体感)
+      ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - size * 0.7);
+      ctx.lineTo(cx, cy + size * 0.3);
+      ctx.moveTo(cx - size, cy - size * 0.2);
+      ctx.lineTo(cx, cy + size * 0.3);
+      ctx.lineTo(cx + size, cy - size * 0.2);
+      ctx.stroke();
+    }
+
+
+    // ==================== 4. 交互界面与 HUD 的组件动态组装 ====================
+    function setupUI() {
+      // 1. 填充底部快捷栏 slots (9格)
+      const hotbarContainer = document.getElementById('hud-hotbar');
+      hotbarContainer.innerHTML = '';
+      for (let i = 0; i < 9; i++) {
+        const type = hotbarSlots[i];
+        const slotDiv = document.createElement('div');
+        slotDiv.className = `hotbar-slot ${i === selectedHotbarIdx ? 'active' : ''}`;
+        slotDiv.dataset.idx = i;
+
+        if (type) {
+          const canvas = document.createElement('canvas');
+          canvas.width = 72;
+          canvas.height = 72;
+          slotDiv.appendChild(canvas);
+          drawVoxelIcon(canvas, type);
+        }
+
+        const slotNum = document.createElement('span');
+        slotNum.className = 'slot-num';
+        slotNum.textContent = i + 1;
+        slotDiv.appendChild(slotNum);
+
+        // 点击槽位直接选中
+        slotDiv.addEventListener('click', (e) => {
+          selectHotbarSlot(i);
+        });
+
+        hotbarContainer.appendChild(slotDiv);
+      }
+
+      // 2. 填充背包全方块选择列表
+      const grid = document.getElementById('inventory-items-grid');
+      grid.innerHTML = '';
+      for (let type in blockTypes) {
+        const item = blockTypes[type];
+        const itemDiv = document.createElement('div');
+        itemDiv.className = 'inventory-item';
+        itemDiv.dataset.type = type;
+
+        const canvas = document.createElement('canvas');
+        canvas.width = 96;
+        canvas.height = 96;
+        itemDiv.appendChild(canvas);
+        drawVoxelIcon(canvas, type);
+
+        const nameSpan = document.createElement('span');
+        nameSpan.textContent = item.name;
+        itemDiv.appendChild(nameSpan);
+
+        itemDiv.addEventListener('click', () => {
+          // 点击把方块放进当前的快捷栏激活格
+          hotbarSlots[selectedHotbarIdx] = type;
+          setupUI(); // 重绘UI
+          showToast(`已将 ${item.name} 放入快捷栏第 ${selectedHotbarIdx + 1} 格`);
+          closeInventory();
+        });
+
+        grid.appendChild(itemDiv);
+      }
+
+      // 3. 填充生存模式血条 & 饥饿值
+      const heartsContainer = document.getElementById('hearts-bar');
+      heartsContainer.innerHTML = '';
+      for (let i = 0; i < 10; i++) {
+        const span = document.createElement('span');
+        span.className = 'heart';
+        span.innerHTML = '❤️';
+        heartsContainer.appendChild(span);
+      }
+
+      const hungerContainer = document.getElementById('hunger-bar');
+      hungerContainer.innerHTML = '';
+      for (let i = 0; i < 10; i++) {
+        const span = document.createElement('span');
+        span.className = 'hunger-icon';
+        span.innerHTML = '🍗';
+        hungerContainer.appendChild(span);
+      }
+
+      // 4. 更新激活方块名字浮空显示
+      updateActiveItemName();
+    }
+
+    function selectHotbarSlot(idx) {
+      if (idx < 0 || idx > 8) return;
+      
+      const slots = document.querySelectorAll('.hotbar-slot');
+      slots.forEach(s => s.classList.remove('active'));
+      
+      selectedHotbarIdx = idx;
+      slots[idx].classList.add('active');
+      
+      updateActiveItemName();
+      playSynthSound('place');
+    }
+
+    function updateActiveItemName() {
+      const type = hotbarSlots[selectedHotbarIdx];
+      const label = document.getElementById('hud-item-name');
+      if (type && blockTypes[type]) {
+        label.textContent = blockTypes[type].name;
+        label.classList.add('visible');
+        setTimeout(() => {
+          label.classList.remove('visible');
+        }, 1500);
+      }
+    }
+
+    // 吐司消息提示
+    function showToast(text) {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      toast.className = 'toast';
+      toast.textContent = text;
+      container.appendChild(toast);
+      // 2.3秒后自动清除
+      setTimeout(() => {
+        toast.remove();
+      }, 2300);
+    }
+
+
+    // ==================== 5. 地形与世界生成机制 ====================
+    function generateWorld(style) {
+      worldMap = {};
+      const baseSeed = Math.floor(Math.random() * 9999);
+      rand = mulberry32(baseSeed);
+
+      // 超平坦地形
+      if (style === 'flat') {
+        for (let x = -halfX; x < halfX; x++) {
+          for (let z = -halfZ; z < halfZ; z++) {
+            worldMap[`${x},0,${z}`] = 'bedrock';
+            worldMap[`${x},1,${z}`] = 'dirt';
+            worldMap[`${x},2,${z}`] = 'dirt';
+            worldMap[`${x},3,${z}`] = 'grass';
+          }
+        }
+        player.pos.set(0, 5, 0);
+        return;
+      }
+
+      // 3D 浮岛模式特殊生成
+      if (style === 'floating') {
+        for (let x = -halfX; x < halfX; x++) {
+          for (let z = -halfZ; z < halfZ; z++) {
+            // 产生圆盘浮岛的几率
+            let d = Math.sqrt(x*x + z*z);
+            let noiseVal = noise2D(x / 8, z / 8);
+            
+            // 浮岛中央高厚度，外围悬空
+            if (noiseVal > 0.4 && d < 18) {
+              const islandHeight = 10 + Math.floor(noiseVal * 4);
+              const thickness = 2 + Math.floor(noise2D(x/5, z/5) * 4);
+              
+              for (let y = islandHeight - thickness; y <= islandHeight; y++) {
+                let type = 'stone';
+                if (y === islandHeight) type = 'grass';
+                else if (y > islandHeight - 3) type = 'dirt';
+                worldMap[`${x},${y},${z}`] = type;
+              }
+              
+              // 随机生成水池
+              if (Math.random() < 0.02 && noiseVal > 0.6) {
+                worldMap[`${x},${islandHeight},${z}`] = 'water';
+              }
+            }
+          }
+        }
+        player.pos.set(0, 16, 0);
+        return;
+      }
+
+      // 默认/丘陵/荒漠/雪山高度图地形生成
+      for (let x = -halfX; x < halfX; x++) {
+        for (let z = -halfZ; z < halfZ; z++) {
+          // 基岩底座
+          worldMap[`${x},0,${z}`] = 'bedrock';
+
+          // 使用多频噪波叠加产生更逼真的连绵山峦
+          let n1 = noise2D(x / 14, z / 14) * 8;
+          let n2 = noise2D(x / 30, z / 30) * 12;
+          let h = 4 + Math.floor(n1 + n2);
+
+          // 约束安全范围
+          h = Math.max(2, Math.min(worldSizeY - 5, h));
+
+          // 基础石头层、沙壤层与植被覆盖
+          for (let y = 1; y <= h; y++) {
+            const key = `${x},${y},${z}`;
+
+            if (style === 'desert') {
+              // 荒漠: 主要是沙子和红砖
+              if (y === h) worldMap[key] = 'sand';
+              else if (y > h - 3) worldMap[key] = 'sand';
+              else worldMap[key] = 'stone';
+            } else if (style === 'snow') {
+              // 雪山: 极高处覆盖雪
+              if (y === h) {
+                worldMap[key] = 'glass'; // 玻璃块模拟冰块，或者顶层为白色
+              } else if (y > h - 3) {
+                worldMap[key] = 'stone';
+              } else {
+                worldMap[key] = 'stone';
+              }
+            } else {
+              // 丘陵: 经典草皮与泥土
+              if (y === h) worldMap[key] = 'grass';
+              else if (y > h - 3) worldMap[key] = 'dirt';
+              else worldMap[key] = 'stone';
+            }
+          }
+
+          // 荒漠谷底随机渗出岩浆
+          if (style === 'desert' && h <= 5 && Math.random() < 0.05) {
+            worldMap[`${x},${h},${z}`] = 'lava';
+          }
+
+          // 丘陵水塘
+          if (style === 'hills' && h <= 4) {
+            for (let y = h; y <= 5; y++) {
+              worldMap[`${x},${y},${z}`] = 'water';
+            }
+          }
+
+          // 雪山结冰层
+          if (style === 'snow' && h <= 6) {
+            for (let y = h; y <= 6; y++) {
+              worldMap[`${x},${y},${z}`] = 'water'; // 会在后续转换成白雪块/水
+            }
+          }
+        }
+      }
+
+      // 地球自然植被与大树生长
+      for (let x = -halfX + 3; x < halfX - 3; x++) {
+        for (let z = -halfZ + 3; z < halfZ - 3; z++) {
+          let topY = -1;
+          for (let y = worldSizeY - 1; y >= 0; y--) {
+            if (worldMap[`${x},${y},${z}`]) {
+              topY = y;
+              break;
+            }
+          }
+
+          const topBlock = worldMap[`${x},${topY},${z}`];
+
+          // 1. 经典橡木树生成
+          if ((style === 'hills' || style === 'snow') && topBlock === 'grass' && Math.random() < 0.015) {
+            growTree(x, topY, z);
+          }
+
+          // 2. 荒漠仙人掌生成
+          if (style === 'desert' && topBlock === 'sand' && Math.random() < 0.015) {
+            growCactus(x, topY, z);
+          }
+        }
+      }
+
+      // 将雪山顶上的玻璃或石头替换为漂亮的仿真白雪块与钻石块矿藏！
+      if (style === 'snow') {
+        for (let key in worldMap) {
+          const parts = key.split(',');
+          const y = parseInt(parts[1]);
+          if (worldMap[key] === 'glass' && y > 12) {
+            // 用钻石块模拟雪晶，格外华丽
+            worldMap[key] = 'diamond';
+          }
+        }
+      }
+
+      // 设置玩家初始高度，防止窒息
+      player.pos.set(0, 18, 0);
+    }
+
+    function growTree(tx, ty, tz) {
+      // 树干高度 4~6
+      const treeH = 4 + Math.floor(Math.random() * 2);
+      for (let dy = 1; dy <= treeH; dy++) {
+        worldMap[`${tx},${ty + dy},${tz}`] = 'wood';
+      }
+      // 树冠树叶 (3x3x3 块包围)
+      const leafTopY = ty + treeH;
+      for (let lx = -2; lx <= 2; lx++) {
+        for (let lz = -2; lz <= 2; lz++) {
+          for (let ly = -1; ly <= 2; ly++) {
+            // 四角适当空缺，营造圆润树冠
+            if (Math.abs(lx) === 2 && Math.abs(lz) === 2 && ly > 0) continue;
+            
+            const k = `${tx + lx},${leafTopY + ly},${tz + lz}`;
+            if (!worldMap[k]) {
+              worldMap[k] = 'leaves';
+            }
+          }
+        }
+      }
+    }
+
+    function growCactus(cx, cy, cz) {
+      // 仙人掌高度 2~4 节
+      const cacH = 2 + Math.floor(Math.random() * 3);
+      for (let dy = 1; dy <= cacH; dy++) {
+        worldMap[`${cx},${cy + dy},${cz}`] = 'cactus';
+      }
+    }
+
+
+    // ==================== 6. 三维世界物理渲染重建 (高性能 InstancedMesh) ====================
+    function rebuildWorldVisuals() {
+      // 1. 清理已有网格，防止内存溢出
+      for (let type in instancedMeshes) {
+        scene.remove(instancedMeshes[type]);
+        instancedMeshes[type].geometry.dispose();
+        if (Array.isArray(instancedMeshes[type].material)) {
+          instancedMeshes[type].material.forEach(m => m.dispose());
+        } else {
+          instancedMeshes[type].material.dispose();
+        }
+      }
+      instancedMeshes = {};
+
+      // 2. 统计每个方块类型的坐标集合
+      const groupedCoords = {};
+      for (let type in blockTypes) {
+        groupedCoords[type] = [];
+      }
+
+      let totalBlocks = 0;
+      for (let key in worldMap) {
+        const type = worldMap[key];
+        if (type && groupedCoords[type]) {
+          const coords = key.split(',').map(Number);
+          // 优化剔除：如果方块在极深层被四周死死包围，可选择性不渲染。为了极速，直接渲染全部 solid 方块，InstancedMesh 极其强悍！
+          groupedCoords[type].push(new THREE.Vector3(coords[0], coords[1], coords[2]));
+          totalBlocks++;
+        }
+      }
+
+      // 更新 HUD 中的方块计数
+      document.getElementById('hud-stats').innerHTML = `
+        FPS: --<br>
+        坐标: X: ${Math.floor(player.pos.x)}, Y: ${Math.floor(player.pos.y)}, Z: ${Math.floor(player.pos.z)}<br>
+        方块: ${totalBlocks}<br>
+        模式: ${gameMode === 'survival' ? '❤️ 生存' : '🛠️ 创造'}
+      `;
+
+      // 3. 构建对应的 InstancedMeshes
+      const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+      const dummy = new THREE.Object3D();
+
+      for (let type in groupedCoords) {
+        const coordsList = groupedCoords[type];
+        if (coordsList.length === 0) continue;
+
+        // 获取该方块匹配材质
+        let mat = blockMaterials[type];
+        if (type === 'grass') mat = blockMaterials['grass_multi'];
+        else if (type === 'wood') mat = blockMaterials['wood_multi'];
+        else if (type === 'tnt') mat = blockMaterials['tnt_multi'];
+        else if (type === 'cactus') mat = blockMaterials['cactus_multi'];
+
+        const instMesh = new THREE.InstancedMesh(boxGeo, mat, coordsList.length);
+        instMesh.castShadow = true;
+        instMesh.receiveShadow = true;
+
+        for (let i = 0; i < coordsList.length; i++) {
+          const pos = coordsList[i];
+          dummy.position.copy(pos);
+          dummy.updateMatrix();
+          instMesh.setMatrixAt(i, dummy.matrix);
+        }
+
+        instMesh.instanceMatrix.needsUpdate = true;
+        scene.add(instMesh);
+        instancedMeshes[type] = instMesh;
+      }
+    }
+
+    // 局部方块类型的高效增量渲染更新，杜绝全图重载导致的零星卡顿
+    function updateBlockTypeVisuals(type) {
+      if (instancedMeshes[type]) {
+        scene.remove(instancedMeshes[type]);
+        instancedMeshes[type].geometry.dispose();
+        // 保留材质，不需要 dispose 材质，因为材质是全局共用的！
+      }
+
+      const coordsList = [];
+      for (let key in worldMap) {
+        if (worldMap[key] === type) {
+          const coords = key.split(',').map(Number);
+          coordsList.push(new THREE.Vector3(coords[0], coords[1], coords[2]));
+        }
+      }
+
+      if (coordsList.length === 0) {
+        delete instancedMeshes[type];
+        return;
+      }
+
+      const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+      const dummy = new THREE.Object3D();
+
+      let mat = blockMaterials[type];
+      if (type === 'grass') mat = blockMaterials['grass_multi'];
+      else if (type === 'wood') mat = blockMaterials['wood_multi'];
+      else if (type === 'tnt') mat = blockMaterials['tnt_multi'];
+      else if (type === 'cactus') mat = blockMaterials['cactus_multi'];
+
+      const instMesh = new THREE.InstancedMesh(boxGeo, mat, coordsList.length);
+      instMesh.castShadow = true;
+      instMesh.receiveShadow = true;
+
+      for (let i = 0; i < coordsList.length; i++) {
+        const pos = coordsList[i];
+        dummy.position.copy(pos);
+        dummy.updateMatrix();
+        instMesh.setMatrixAt(i, dummy.matrix);
+      }
+
+      instMesh.instanceMatrix.needsUpdate = true;
+      scene.add(instMesh);
+      instancedMeshes[type] = instMesh;
+    }
+
+
+    // ==================== 7. 全面沙盒物理系统 (完美 AABB 碰撞检测与多模式滑动) ====================
+    function isSolidBlock(x, y, z) {
+      // 边缘阻断边界
+      if (x < -halfX || x >= halfX || z < -halfZ || z >= halfZ) return true;
+      if (y < 0) return true;
+      if (y >= worldSizeY) return false;
+
+      const type = worldMap[`${Math.floor(x)},${Math.floor(y)},${Math.floor(z)}`];
+      if (!type) return false;
+      
+      // 水和岩浆属于穿透性液体，并非 Solid
+      return blockTypes[type].isSolid;
+    }
+
+    function getBlockAt(x, y, z) {
+      return worldMap[`${Math.floor(x)},${Math.floor(y)},${Math.floor(z)}`] || null;
+    }
+
+    // 核心 AABB 盒碰撞检测：检测玩家是否在某坐标与环境发生重叠
+    function checkPlayerCollision(newPos) {
+      const r = player.radius;
+      const minX = newPos.x - r;
+      const maxX = newPos.x + r;
+      const minY = newPos.y - player.height + 0.05; // 脚底略高留微小空隙，防止地面微抖动
+      const maxY = newPos.y + 0.1; // 头顶略高
+
+      const minZ = newPos.z - r;
+      const maxZ = newPos.z + r;
+
+      const startX = Math.floor(minX);
+      const endX = Math.floor(maxX);
+      const startY = Math.floor(minY);
+      const endY = Math.floor(maxY);
+      const startZ = Math.floor(minZ);
+      const endZ = Math.floor(maxZ);
+
+      for (let x = startX; x <= endX; x++) {
+        for (let y = startY; y <= endY; y++) {
+          for (let z = startZ; z <= endZ; z++) {
+            if (isSolidBlock(x, y, z)) {
+              return true; // 撞墙！
+            }
+          }
+        }
+      }
+      return false;
+    }
+
+    // 阶梯阶跃自动爬坡测试 (Stepping)
+    function attemptStepUp(oldPos, moveDir) {
+      const stepHeights = [0.2, 0.4, 0.6, 0.8, 1.05]; // 支持最高一步跨越一个完整方块高度！
+      const testPos = new THREE.Vector3().copy(oldPos).add(moveDir);
+
+      for (let h of stepHeights) {
+        const stepUpPos = new THREE.Vector3().copy(testPos);
+        stepUpPos.y += h;
+        // 检测跨步后上方是否有空间容纳身体
+        if (!checkPlayerCollision(stepUpPos)) {
+          // 确认这确实是一个可以踩的高台而不是浮空撞死
+          player.pos.copy(stepUpPos);
+          return true;
+        }
+      }
+      return false;
+    }
+
+    // 更新物理引擎
+    function updatePhysics(delta) {
+      // 1. 判断环境液体深度 (头部与脚下判定)
+      const headBlock = getBlockAt(player.pos.x, player.pos.y, player.pos.z);
+      const footBlock = getBlockAt(player.pos.x, player.pos.y - player.height + 0.2, player.pos.z);
+
+      const inWater = (headBlock === 'water' || footBlock === 'water');
+      const inLava = (headBlock === 'lava' || footBlock === 'lava');
+
+      const tint = document.getElementById('screen-tint');
+      if (inWater) {
+        tint.className = 'water';
+      } else if (inLava) {
+        tint.className = 'lava';
+        // 岩浆烧伤
+        if (gameMode === 'survival' && Math.random() < 0.05) {
+          applyDamage(2);
+        }
+      } else {
+        tint.className = '';
+      }
+
+      // 2. 重力与上升机制
+      if (player.flying) {
+        // 飞行模式：缓动减速阻尼
+        player.vel.y *= 0.85;
+      } else {
+        // 普通走动/游泳重力
+        if (inWater) {
+          // 水中浮力与更大阻尼
+          player.vel.y -= 0.003; 
+          player.vel.y = Math.max(player.vel.y, -0.04);
+        } else if (inLava) {
+          // 岩浆高度粘稠
+          player.vel.y -= 0.001;
+          player.vel.y = Math.max(player.vel.y, -0.015);
+        } else {
+          // 空气重力与终端速度限制
+          player.vel.y -= 0.007; 
+          player.vel.y = Math.max(player.vel.y, -0.25);
+        }
+      }
+
+      // 3. 计算来自玩家键盘的水平方向动力
+      const moveDir = new THREE.Vector3(0, 0, 0);
+      const front = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), player.yaw);
+      const right = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), player.yaw);
+
+      if (keyState['KeyW'] || keyState['ArrowUp']) moveDir.add(front);
+      if (keyState['KeyS'] || keyState['ArrowDown']) moveDir.add(front.clone().negate());
+      if (keyState['KeyA'] || keyState['ArrowLeft']) moveDir.add(right.clone().negate());
+      if (keyState['KeyD'] || keyState['ArrowRight']) moveDir.add(right);
+
+      moveDir.normalize();
+
+      // 水平移动速度系数
+      let speedCoeff = player.speed;
+      if (player.flying) speedCoeff = player.flySpeed;
+      else if (inWater) speedCoeff = player.speed * 0.45;
+      else if (inLava) speedCoeff = player.speed * 0.2;
+
+      // 潜行减速
+      if (keyState['ShiftLeft'] && !player.flying) {
+        speedCoeff *= 0.4;
+      }
+
+      const horizontalMove = moveDir.clone().multiplyScalar(speedCoeff);
+      player.vel.x = horizontalMove.x;
+      player.vel.z = horizontalMove.z;
+
+      // 游泳或飞行高度机动
+      if (player.flying) {
+        if (keyState['Space']) player.vel.y = player.flySpeed * 0.7;
+        if (keyState['ShiftLeft']) player.vel.y = -player.flySpeed * 0.7;
+      } else {
+        // 游泳时按住空格浮水面
+        if ((inWater || inLava) && keyState['Space']) {
+          player.vel.y += player.swimForce;
+          if (Math.random() < 0.1) playSynthSound('swim');
+        }
+      }
+
+      // 4. 三轴解耦的物理滑动碰撞与爬坡高度机制
+      // 先位移并检验 X 轴
+      const oldPos = new THREE.Vector3().copy(player.pos);
+      const dx = new THREE.Vector3(player.vel.x, 0, 0);
+      player.pos.add(dx);
+      if (checkPlayerCollision(player.pos)) {
+        // 尝试翻越阻碍，若翻越失败则打回原形
+        if (!player.flying && attemptStepUp(oldPos, dx)) {
+          // Step success!
+        } else {
+          player.pos.x = oldPos.x;
+          player.vel.x = 0;
+        }
+      }
+
+      // 后位移并检验 Z 轴
+      const oldPosZ = new THREE.Vector3().copy(player.pos);
+      const dz = new THREE.Vector3(0, 0, player.vel.z);
+      player.pos.add(dz);
+      if (checkPlayerCollision(player.pos)) {
+        if (!player.flying && attemptStepUp(oldPosZ, dz)) {
+          // Step success!
+        } else {
+          player.pos.z = oldPosZ.z;
+          player.vel.z = 0;
+        }
+      }
+
+      // 最后检验垂直 Y 轴
+      const oldPosY = player.pos.y;
+      player.pos.y += player.vel.y;
+      player.onGround = false;
+
+      if (checkPlayerCollision(player.pos)) {
+        player.pos.y = oldPosY;
+        
+        // 判定脚底落地或是头顶碰壁
+        if (player.vel.y < 0) {
+          player.onGround = true;
+
+          // 生存模式跌落伤害判定
+          if (gameMode === 'survival' && player.vel.y < -0.16) {
+            const fallDamage = Math.floor((Math.abs(player.vel.y) - 0.14) * 85);
+            if (fallDamage > 0) {
+              applyDamage(fallDamage);
+            }
+          }
+        }
+        player.vel.y = 0;
+      }
+
+      // 5. 虚空跌落保护 (适用于空中浮岛地图)
+      if (player.pos.y < -20) {
+        player.pos.set(0, 20, 0);
+        player.vel.set(0,0,0);
+        if (gameMode === 'survival') {
+          applyDamage(5); // 跌落虚空重惩罚
+        }
+        showToast("你不小心从云端跌落，被神秘力量捞回了地面！");
+      }
+
+      // 6. 脚步音效计时发生器
+      if (player.onGround && (Math.abs(player.vel.x) > 0.01 || Math.abs(player.vel.z) > 0.01)) {
+        walkStepCount += delta * (keyState['ShiftLeft'] ? 1.0 : 2.5);
+        if (walkStepCount > 0.35) {
+          const underBlock = getBlockAt(player.pos.x, player.pos.y - player.height - 0.1, player.pos.z);
+          if (underBlock) {
+            playFootstep(underBlock);
+          }
+          walkStepCount = 0;
+        }
+      }
+    }
+
+    // 生存模式扣血逻辑
+    function applyDamage(amount) {
+      if (gameMode === 'creative' || player.health <= 0) return;
+
+      player.health = Math.max(0, player.health - amount);
+      playSynthSound('hurt');
+
+      // 血条心形图标高亮红色摇晃
+      const hearts = document.querySelectorAll('.heart');
+      hearts.forEach((h, idx) => {
+        if (idx >= Math.ceil(player.health / 2)) {
+          h.style.opacity = '0.2'; // 扣除的心空洞化
+        }
+        h.classList.add('damaged');
+        setTimeout(() => h.classList.remove('damaged'), 400);
+      });
+
+      // 濒死与复活触发
+      if (player.health <= 0) {
+        triggerDeath();
+      }
+    }
+
+    // 重新回满血量与属性
+    function healPlayer() {
+      player.health = 20;
+      player.hunger = 20;
+      const hearts = document.querySelectorAll('.heart');
+      hearts.forEach(h => h.style.opacity = '1');
+      const hunger = document.querySelectorAll('.hunger-icon');
+      hunger.forEach(h => h.style.opacity = '1');
+    }
+
+
+    // ==================== 8. 真实物理破碎粒子与天气系统粒子 ====================
+    
+    // 1. 生成方块破碎时四散的立体微小碎片
+    function spawnBreakParticles(pos, blockType) {
+      const count = 12 + Math.floor(Math.random() * 8);
+      const dummy = new THREE.Object3D();
+      
+      // 获取方块的主颜色做粒子染色
+      let pColor = new THREE.Color('#888888');
+      if (blockType === 'grass') pColor.set('#5b8731');
+      else if (blockType === 'dirt') pColor.set('#5c4033');
+      else if (blockType === 'leaves') pColor.set('#22c55e');
+      else if (blockType === 'gold') pColor.set('#fbbf24');
+      else if (blockType === 'diamond') pColor.set('#22d3ee');
+      else if (blockType === 'tnt') pColor.set('#dc2626');
+      else if (blockType === 'sand') pColor.set('#facc15');
+      else if (blockType === 'cactus') pColor.set('#047857');
+      else if (blockType === 'water') pColor.set('#3b82f6');
+      else if (blockType === 'lava') pColor.set('#f97316');
+
+      const miniGeo = new THREE.BoxGeometry(0.12, 0.12, 0.12);
+      const miniMat = new THREE.MeshBasicMaterial({ color: pColor });
+      
+      const particleMesh = new THREE.InstancedMesh(miniGeo, miniMat, count);
+      scene.add(particleMesh);
+
+      const pData = [];
+      for (let i = 0; i < count; i++) {
+        const pPos = new THREE.Vector3().copy(pos).add(new THREE.Vector3(
+          (Math.random() - 0.5) * 0.6,
+          (Math.random() - 0.5) * 0.6,
+          (Math.random() - 0.5) * 0.6
+        ));
+        const pVel = new THREE.Vector3(
+          (Math.random() - 0.5) * 0.08,
+          0.05 + Math.random() * 0.1,
+          (Math.random() - 0.5) * 0.08
+        );
+        pData.push({ pos: pPos, vel: pVel, scale: 1.0 });
+
+        dummy.position.copy(pPos);
+        dummy.updateMatrix();
+        particleMesh.setMatrixAt(i, dummy.matrix);
+      }
+      particleMesh.instanceMatrix.needsUpdate = true;
+
+      breakParticles.push({
+        mesh: particleMesh,
+        data: pData,
+        life: 1.0 // 衰减寿命
+      });
+    }
+
+    // 2. 雨雪天气粒子发生器
+    function updateWeatherParticles(delta) {
+      if (weather === 'sunny') {
+        if (weatherParticles) {
+          scene.remove(weatherParticles);
+          weatherParticles.geometry.dispose();
+          weatherParticles.material.dispose();
+          weatherParticles = null;
+        }
+        return;
+      }
+
+      const particleCount = 1800;
+      if (!weatherParticles) {
+        const geo = new THREE.BufferGeometry();
+        const positions = new Float32Array(particleCount * 3);
+        const velocities = [];
+
+        for (let i = 0; i < particleCount; i++) {
+          positions[i*3] = (Math.random() - 0.5) * 60;
+          positions[i*3 + 1] = Math.random() * 25 + 5;
+          positions[i*3 + 2] = (Math.random() - 0.5) * 60;
+
+          velocities.push(new THREE.Vector3(
+            (Math.random() - 0.5) * 0.02,
+            weather === 'rain' ? -0.15 - Math.random()*0.1 : -0.04 - Math.random()*0.03, // 下落速度区别
+            (Math.random() - 0.5) * 0.02
+          ));
+        }
+
+        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        
+        // 材质定义
+        const mat = new THREE.PointsMaterial({
+          color: weather === 'rain' ? 0xa5f3fc : 0xffffff,
+          size: weather === 'rain' ? 0.08 : 0.16,
+          transparent: true,
+          opacity: 0.7
+        });
+
+        weatherParticles = new THREE.Points(geo, mat);
+        weatherParticles.userData = { velocities };
+        scene.add(weatherParticles);
+      }
+
+      // 天气粒子动态更新位置 (让它们跟随玩家移动，营造无限区域感)
+      const positions = weatherParticles.geometry.attributes.position.array;
+      const velocities = weatherParticles.userData.velocities;
+
+      for (let i = 0; i < particleCount; i++) {
+        positions[i*3] += velocities[i].x;
+        positions[i*3 + 1] += velocities[i].y;
+        positions[i*3 + 2] += velocities[i].z;
+
+        // 雨滴/雪花落入极深处或地面则回到玩家头顶上方高空
+        if (positions[i*3 + 1] < -2 || Math.abs(positions[i*3] - player.pos.x) > 30 || Math.abs(positions[i*3 + 2] - player.pos.z) > 30) {
+          positions[i*3] = player.pos.x + (Math.random() - 0.5) * 45;
+          positions[i*3 + 1] = player.pos.y + 15 + Math.random() * 10;
+          positions[i*3 + 2] = player.pos.z + (Math.random() - 0.5) * 45;
+        }
+      }
+      weatherParticles.geometry.attributes.position.needsUpdate = true;
+    }
+
+
+    // ==================== 9. TNT 激活闪烁与链式大爆炸物理 ====================
+    function triggerTNT(x, y, z) {
+      // 1. 从 InstancedMesh 中删除该 TNT 方块
+      delete worldMap[`${x},${y},${z}`];
+      updateBlockTypeVisuals('tnt');
+
+      // 2. 插入一个单独独立的 3D TNT网格以支持缩放和红白闪烁警报
+      const geo = new THREE.BoxGeometry(1.02, 1.02, 1.02); // 略微宽一点防遮挡
+      const tntMesh = new THREE.Mesh(geo, blockMaterials['tnt_multi'].map(m => m.clone()));
+      tntMesh.position.set(x, y, z);
+      scene.add(tntMesh);
+
+      activeTNTs.push({
+        mesh: tntMesh,
+        x, y, z,
+        fuse: 3.0 // 3秒倒计时爆破
+      });
+
+      playSynthSound('tnt-fuse');
+    }
+
+    function updateTNTExplosions(delta) {
+      const dummy = new THREE.Object3D();
+
+      for (let i = activeTNTs.length - 1; i >= 0; i--) {
+        const tnt = activeTNTs[i];
+        tnt.fuse -= delta;
+
+        // 闪烁红白动画
+        const pulse = Math.floor(tnt.fuse * 8) % 2;
+        tnt.mesh.material.forEach(m => {
+          if (pulse === 0) {
+            m.color.setHex(0xffffff); // 变白
+            m.emissive.setHex(0xff0000);
+            m.emissiveIntensity = 0.5;
+          } else {
+            m.color.setHex(0xffffff);
+            m.emissive.setHex(0x000000);
+          }
+        });
+
+        // 周期性播放滋滋引信声音
+        if (Math.random() < 0.15) {
+          playSynthSound('tnt-fuse');
+        }
+
+        // 倒计时终点 -> 爆炸！
+        if (tnt.fuse <= 0) {
+          scene.remove(tnt.mesh);
+          tnt.mesh.geometry.dispose();
+          tnt.mesh.material.forEach(m => m.dispose());
+
+          explodeTNT(tnt.x, tnt.y, tnt.z);
+          activeTNTs.splice(i, 1);
+        }
+      }
+
+      // 更新爆炸产生的灰烬火焰粒子
+      updateFireParticles(delta);
+    }
+
+    function explodeTNT(ex, ey, ez) {
+      playSynthSound('explosion');
+
+      const radius = 3.5; // 爆炸爆破半径 3.5 格方块
+      const radiusSq = radius * radius;
+
+      // 1. 遍历范围内破坏所有方块
+      const affectedTypes = new Set();
+      const tntToTrigger = [];
+
+      for (let dx = -4; dx <= 4; dx++) {
+        for (let dy = -4; dy <= 4; dy++) {
+          for (let dz = -4; dz <= 4; dz++) {
+            const tx = ex + dx;
+            const ty = ey + dy;
+            const tz = ez + dz;
+            const distSq = dx*dx + dy*dy + dz*dz;
+
+            if (distSq <= radiusSq) {
+              const key = `${tx},${ty},${tz}`;
+              const type = worldMap[key];
+
+              if (type) {
+                // 基岩坚不可摧！
+                if (type === 'bedrock') continue;
+
+                if (type === 'tnt') {
+                  // TNT 触发连锁反应
+                  tntToTrigger.push({ x: tx, y: ty, z: tz });
+                } else {
+                  spawnBreakParticles(new THREE.Vector3(tx, ty, tz), type);
+                  delete worldMap[key];
+                  affectedTypes.add(type);
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // 2. 高效刷新受爆炸拆除影响的方块类型网格
+      affectedTypes.forEach(type => {
+        updateBlockTypeVisuals(type);
+      });
+
+      // 3. 冲击力对玩家的物理击退
+      const playerDist = player.pos.distanceTo(new THREE.Vector3(ex, ey, ez));
+      if (playerDist < radius * 1.8) {
+        const pushDir = new THREE.Vector3().copy(player.pos).sub(new THREE.Vector3(ex, ey, ez)).normalize();
+        const force = (radius * 1.8 - playerDist) * 0.05;
+        player.vel.add(pushDir.multiplyScalar(force));
+        
+        // 生存模式承受物理创伤
+        if (gameMode === 'survival') {
+          const dmg = Math.floor((radius * 1.8 - playerDist) * 3);
+          if (dmg > 0) applyDamage(dmg);
+        }
+      }
+
+      // 4. 触发链式反应
+      tntToTrigger.forEach(t => {
+        // 加一丁点微秒延迟，营造多米诺接连爆炸的电影感特效
+        setTimeout(() => {
+          if (worldMap[`${t.x},${t.y},${t.z}`] === 'tnt') {
+            triggerTNT(t.x, t.y, t.z);
+          }
+        }, 120 + Math.random() * 200);
+      });
+
+      // 5. 播撒漫天橙红色与烟雾火焰粒子
+      spawnFireParticles(ex, ey, ez);
+    }
+
+    function spawnFireParticles(x, y, z) {
+      const count = 30;
+      const geo = new THREE.BufferGeometry();
+      const positions = new Float32Array(count * 3);
+      const velocities = [];
+      const colors = new Float32Array(count * 3);
+
+      for (let i = 0; i < count; i++) {
+        positions[i*3] = x + (Math.random() - 0.5);
+        positions[i*3+1] = y + (Math.random() - 0.5);
+        positions[i*3+2] = z + (Math.random() - 0.5);
+
+        // 向外高速喷射
+        velocities.push(new THREE.Vector3(
+          (Math.random() - 0.5) * 0.16,
+          (Math.random() - 0.3) * 0.16,
+          (Math.random() - 0.5) * 0.16
+        ));
+
+        // 烟火渐变色 (亮黄、橘红、深灰)
+        const randVal = Math.random();
+        if (randVal < 0.3) {
+          colors[i*3]=1.0; colors[i*3+1]=0.9; colors[i*3+2]=0.2; // 黄
+        } else if (randVal < 0.7) {
+          colors[i*3]=0.9; colors[i*3+1]=0.4; colors[i*3+2]=0.0; // 橙
+        } else {
+          colors[i*3]=0.3; colors[i*3+1]=0.3; colors[i*3+2]=0.3; // 烟灰
+        }
+      }
+
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+      const mat = new THREE.PointsMaterial({
+        size: 0.6,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending
+      });
+
+      const pPoints = new THREE.Points(geo, mat);
+      pPoints.userData = { velocities, age: 1.0 };
+      scene.add(pPoints);
+
+      fireParticles.push(pPoints);
+    }
+
+    function updateFireParticles(delta) {
+      for (let idx = fireParticles.length - 1; idx >= 0; idx--) {
+        const points = fireParticles[idx];
+        points.userData.age -= delta * 1.5; // 寿命扣减
+
+        const posAttr = points.geometry.attributes.position;
+        const positions = posAttr.array;
+        const vels = points.userData.velocities;
+
+        for (let i = 0; i < posAttr.count; i++) {
+          positions[i*3] += vels[i].x;
+          positions[i*3+1] += vels[i].y;
+          positions[i*3+2] += vels[i].z;
+          // 减速阻力
+          vels[i].multiplyScalar(0.92);
+        }
+
+        posAttr.needsUpdate = true;
+        points.material.opacity = points.userData.age;
+
+        if (points.userData.age <= 0) {
+          scene.remove(points);
+          points.geometry.dispose();
+          points.material.dispose();
+          fireParticles.splice(idx, 1);
+        }
+      }
+    }
+
+
+    // ==================== 10. 玩家射线方块瞄准、挖掘与建造逻辑 ====================
+    function handleRaycastAction(actionType) {
+      if (isPaused || !isPointerLocked) return;
+
+      const raycaster = new THREE.Raycaster();
+      // 从屏幕中心发出射线
+      raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
+
+      // 获取当前所有的 InstancedMesh
+      const targets = Object.values(instancedMeshes);
+      const intersects = raycaster.intersectObjects(targets);
+
+      if (intersects.length > 0) {
+        const hit = intersects[0];
+        // 建造和挖掘的最大臂展射程 (限制在 5.5 格距离以内，防隔空操作)
+        if (hit.distance > 5.5) return;
+
+        const normal = hit.face.normal;
+        const point = hit.point;
+
+        // 计算得到被击中方块在网格坐标系的绝对整数座标 bx,by,bz
+        // 射线撞击表皮需要略微向法线里头推进 half 方块
+        const bx = Math.round(point.x - normal.x * 0.4);
+        const by = Math.round(point.y - normal.y * 0.4);
+        const bz = Math.round(point.z - normal.z * 0.4);
+
+        if (actionType === 'break') {
+          // ====== 挖掘/破坏方块 ======
+          const key = `${bx},${by},${bz}`;
+          const type = worldMap[key];
+
+          if (type) {
+            // 基岩牢不可破，发出沉重敲击闷声
+            if (type === 'bedrock') {
+              playSynthSound('break');
+              showToast("这里的基岩太坚固了，无法挖掘！");
+              return;
+            }
+
+            // 特殊触发：激活 TNT
+            if (type === 'tnt') {
+              triggerTNT(bx, by, bz);
+              return;
+            }
+
+            // 碎屑飞溅
+            spawnBreakParticles(new THREE.Vector3(bx, by, bz), type);
+
+            delete worldMap[key];
+            updateBlockTypeVisuals(type);
+            playSynthSound('break');
+          }
+
+        } else if (actionType === 'place') {
+          // ====== 放置新方块 ======
+          const typeToPlace = hotbarSlots[selectedHotbarIdx];
+          if (!typeToPlace) return;
+
+          // 根据被击中面的朝向法线延伸一格
+          const nx = bx + Math.round(normal.x);
+          const ny = by + Math.round(normal.y);
+          const nz = bz + Math.round(normal.z);
+
+          // 限制方块高度范围
+          if (ny < 0 || ny >= worldSizeY) return;
+
+          // 安全校验：新方块不能塞进玩家肚子里把自己卡死卡窒息
+          const newPosBox = new THREE.Vector3(nx, ny, nz);
+          const r = player.radius + 0.1;
+          const insidePlayerX = (nx + 0.5 > player.pos.x - r && nx - 0.5 < player.pos.x + r);
+          const insidePlayerZ = (nz + 0.5 > player.pos.z - r && nz - 0.5 < player.pos.z + r);
+          const insidePlayerY = (ny + 0.5 > player.pos.y - player.height && ny - 0.5 < player.pos.y + 0.2);
+
+          if (insidePlayerX && insidePlayerY && insidePlayerZ && blockTypes[typeToPlace].isSolid) {
+            showToast("这里不能放，会把你卡住！");
+            return; // 拒绝作死
+          }
+
+          // 确认这格没有被其他固体占领
+          const key = `${nx},${ny},${nz}`;
+          if (!worldMap[key]) {
+            worldMap[key] = typeToPlace;
+            updateBlockTypeVisuals(typeToPlace);
+            playSynthSound('place');
+          }
+        }
+      }
+    }
+
+
+    // ==================== 11. 华丽的日夜变换与光照系统 (Day-Night Cycle) ====================
+    function updateDayNightCycle(delta) {
+      // 日夜进度变化 (平缓前进)
+      dayCycleProgress += delta * 0.003; 
+      if (dayCycleProgress > 1.0) dayCycleProgress -= 1.0;
+
+      const angle = dayCycleProgress * Math.PI * 2;
+      
+      // 太阳与月亮反向轨道运转
+      sunLight.position.set(
+        Math.cos(angle) * 35,
+        Math.sin(angle) * 35,
+        Math.sin(angle * 0.5) * 10
+      );
+
+      // 天空漫反射色调插值
+      const sinVal = Math.sin(angle); // [-1, 1]
+      
+      if (sinVal > 0.1) {
+        // 白天：明亮的青空蓝
+        skyColorTween.setHSL(0.55, 0.6, 0.45 + sinVal * 0.25);
+        sunLight.intensity = 1.0 + sinVal * 0.3;
+        renderer.setClearColor(skyColorTween);
+        scene.fog.color.copy(skyColorTween);
+      } else if (sinVal < -0.1) {
+        // 夜晚：深邃的午夜星空蓝
+        skyColorTween.setHSL(0.65, 0.8, 0.05);
+        sunLight.intensity = 0.1;
+        renderer.setClearColor(skyColorTween);
+        scene.fog.color.copy(skyColorTween);
+      } else {
+        // 晨曦或落日：绚丽的火烧云橙紫
+        skyColorTween.setHSL(0.04, 0.8, 0.3);
+        sunLight.intensity = 0.5;
+        renderer.setClearColor(skyColorTween);
+        scene.fog.color.copy(skyColorTween);
+      }
+    }
+
+
+    // ==================== 12. 完美的世界存盘存档与导入导出 (JSON Voxel Map) ====================
+    function saveWorldToLocalStorage() {
+      try {
+        const exportData = {
+          mapStyle,
+          weather,
+          gameMode,
+          playerPos: { x: player.pos.x, y: player.pos.y, z: player.pos.z },
+          hotbar: hotbarSlots,
+          worldMap
+        };
+        localStorage.setItem('voxelcraft_saved_world', JSON.stringify(exportData));
+        showToast("💾 成功保存当前世界至浏览器本地缓存！");
+      } catch (e) {
+        showToast("❌ 存盘失败：世界过于庞大，超出浏览器空间！");
+      }
+    }
+
+    function loadWorldFromLocalStorage() {
+      const saved = localStorage.getItem('voxelcraft_saved_world');
+      if (!saved) {
+        showToast("⚠️ 未检测到已存在的本地备份存盘！");
+        return false;
+      }
+      try {
+        const data = JSON.parse(saved);
+        mapStyle = data.mapStyle || 'hills';
+        weather = data.weather || 'sunny';
+        gameMode = data.gameMode || 'creative';
+        player.pos.set(data.playerPos.x, data.playerPos.y, data.playerPos.z);
+        if (data.hotbar) {
+          for (let i=0; i<9; i++) {
+            if (data.hotbar[i]) hotbarSlots[i] = data.hotbar[i];
+          }
+        }
+        worldMap = data.worldMap;
+
+        // 重设菜单选择框
+        document.getElementById('map-style').value = mapStyle;
+        document.getElementById('map-weather').value = weather;
+        document.getElementById('game-mode').value = gameMode;
+
+        // 全面重绘
+        rebuildWorldVisuals();
+        setupUI();
+        showToast("📂 成功加载已保存的世界存档！");
+        return true;
+      } catch (e) {
+        showToast("❌ 存档数据受损，读取失败！");
+        return false;
+      }
+    }
+
+    // 导出存盘为 .json 文件文件下载
+    function exportWorldToFile() {
+      try {
+        const dataStr = JSON.stringify({
+          mapStyle, weather, gameMode,
+          playerPos: { x: player.pos.x, y: player.pos.y, z: player.pos.z },
+          hotbar: hotbarSlots,
+          worldMap
+        }, null, 2);
+
+        const blob = new Blob([dataStr], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `VoxelCraft_World_${mapStyle}_${Date.now()}.json`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast("📥 成功将当前世界打包导出为 JSON 存盘！");
+      } catch (e) {
+        showToast("❌ 导出失败！");
+      }
+    }
+
+    // 导入 JSON 存档
+    function handleFileImport(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = function(evt) {
+        try {
+          const data = JSON.parse(evt.target.result);
+          if (!data.worldMap) {
+            showToast("❌ 无效的方块字典，读取失败！");
+            return;
+          }
+          mapStyle = data.mapStyle || 'hills';
+          weather = data.weather || 'sunny';
+          gameMode = data.gameMode || 'creative';
+          player.pos.set(data.playerPos.x, data.playerPos.y, data.playerPos.z);
+          worldMap = data.worldMap;
+          if (data.hotbar) {
+            for (let i=0; i<9; i++) if (data.hotbar[i]) hotbarSlots[i] = data.hotbar[i];
+          }
+
+          rebuildWorldVisuals();
+          setupUI();
+          showToast("📤 成功导入并激活 JSON 外部存档！");
+          closePauseMenu();
+        } catch (err) {
+          showToast("❌ 格式损坏，解析失败！");
+        }
+      };
+      reader.readAsText(file);
+    }
+
+
+    // ==================== 13. 系统初始化与鼠标/键盘/窗口总控 ====================
+    function initGame() {
+      if (isInitialized) return;
+
+      // 1. 初始化 Three.js 核心三要素
+      scene = new THREE.Scene();
+      scene.fog = new THREE.FogExp2(0x87ceeb, 0.015); // 精细大雾
+
+      camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 1000);
+      
+      renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('game-canvas'), antialias: true });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+      // 2. 生成各种动态像素贴图与物理材质体系
+      generateTextures();
+      generateMaterials();
+
+      // 3. 构建高质日照与阴影系统
+      const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+      scene.add(ambientLight);
+
+      sunLight = new THREE.DirectionalLight(0xffffff, 1.2);
+      sunLight.castShadow = true;
+      // 精细化阴影分辨率以消除摩尔波纹与闪烁锯齿
+      sunLight.shadow.mapSize.width = 1024;
+      sunLight.shadow.mapSize.height = 1024;
+      sunLight.shadow.camera.near = 0.5;
+      sunLight.shadow.camera.far = 100;
+      const dSize = 25;
+      sunLight.shadow.camera.left = -dSize;
+      sunLight.shadow.camera.right = dSize;
+      sunLight.shadow.camera.top = dSize;
+      sunLight.shadow.camera.bottom = -dSize;
+      scene.add(sunLight);
+
+      // 4. 地面水域装饰 (水面倒影泛光)
+      const waterGeo = new THREE.PlaneGeometry(worldSizeX * 4, worldSizeZ * 4);
+      const waterMat = new THREE.MeshStandardMaterial({
+        color: 0x1d4ed8,
+        transparent: true,
+        opacity: 0.45,
+        roughness: 0.1
+      });
+      const waterPlane = new THREE.Mesh(waterGeo, waterMat);
+      waterPlane.rotation.x = -Math.PI / 2;
+      waterPlane.position.set(0, 4.3, 0); // 海平面高 4.3 格
+      scene.add(waterPlane);
+
+      // 5. 绑定全局键鼠输入响应
+      setupEventHandlers();
+
+      // 6. 开启帧绘制环
+      lastTime = performance.now();
+      requestAnimationFrame(gameLoop);
+
+      isInitialized = true;
+    }
+
+    let lastTime = 0;
+    let fpsTimer = 0;
+    let fpsFrames = 0;
+    let currentFps = 60;
+
+    function gameLoop(time) {
+      requestAnimationFrame(gameLoop);
+
+      const delta = Math.min((time - lastTime) / 1000, 0.1); // 限制单帧最大运算时差，防止切换后台黑屏崩溃
+      lastTime = time;
+
+      // 统计真实帧率
+      fpsFrames++;
+      fpsTimer += delta;
+      if (fpsTimer >= 1.0) {
+        currentFps = fpsFrames;
+        fpsFrames = 0;
+        fpsTimer = 0;
+      }
+
+      if (!isPaused && isPointerLocked && player.health > 0) {
+        // A. 物理引擎与碰撞滑动
+        updatePhysics(delta);
+
+        // B. 昼夜自转更迭
+        updateDayNightCycle(delta);
+
+        // C. 更新天气粒子
+        updateWeatherParticles(delta);
+
+        // D. TNT 爆破计算
+        updateTNTExplosions(delta);
+
+        // E. 打破碎屑粒子缓动
+        updateBreakParticles(delta);
+
+        // F. 相机视口对齐眼部
+        camera.position.set(player.pos.x, player.pos.y, player.pos.z);
+        const dir = new THREE.Vector3(0, 0, -1);
+        dir.applyAxisAngle(new THREE.Vector3(1, 0, 0), player.pitch);
+        dir.applyAxisAngle(new THREE.Vector3(0, 1, 0), player.yaw);
+        camera.lookAt(new THREE.Vector3().copy(player.pos).add(dir));
+
+        // 让阳光追踪玩家，提供持续完美的局部阴影覆盖
+        sunLight.target = camera;
+
+        // G. 定时同步 HUD 数据面板
+        document.getElementById('hud-stats').innerHTML = `
+          FPS: ${currentFps}<br>
+          坐标: X: ${Math.floor(player.pos.x)}, Y: ${Math.floor(player.pos.y)}, Z: ${Math.floor(player.pos.z)}<br>
+          方块: ${Object.keys(worldMap).length}<br>
+          模式: ${gameMode === 'survival' ? '❤️ 生存' : '🛠️ 创造'}<br>
+          天气: ${weather === 'sunny' ? '☀️ 晴天' : weather === 'rain' ? '🌧️ 阴雨' : '❄️ 瑞雪'}
+        `;
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    // 破坏粒子受重力与反弹阻尼缓动
+    function updateBreakParticles(delta) {
+      for (let idx = breakParticles.length - 1; idx >= 0; idx--) {
+        const item = breakParticles[idx];
+        item.life -= delta * 2.0; // 0.5秒寿命
+
+        const mesh = item.mesh;
+        const data = item.data;
+        const dummy = new THREE.Object3D();
+
+        for (let i = 0; i < data.length; i++) {
+          const p = data[i];
+          p.vel.y -= 0.008; // 粒子重力
+          p.pos.add(p.vel);
+
+          // 阻力
+          p.vel.x *= 0.95;
+          p.vel.z *= 0.95;
+
+          // 地面接触反弹
+          if (isSolidBlock(p.pos.x, p.pos.y, p.pos.z)) {
+            p.pos.y -= p.vel.y;
+            p.vel.y = -p.vel.y * 0.4; // 软反弹
+          }
+
+          dummy.position.copy(p.pos);
+          // 缓慢缩小消失
+          const s = item.life;
+          dummy.scale.set(s, s, s);
+          dummy.updateMatrix();
+          mesh.setMatrixAt(i, dummy.matrix);
+        }
+
+        mesh.instanceMatrix.needsUpdate = true;
+
+        if (item.life <= 0) {
+          scene.remove(mesh);
+          mesh.geometry.dispose();
+          mesh.material.dispose();
+          breakParticles.splice(idx, 1);
+        }
+      }
+    }
+
+
+    // ==================== 14. 鼠标捕获、视口捕获与事件绑定机制 ====================
+    function setupEventHandlers() {
+      const canvas = document.getElementById('game-canvas');
+
+      // 1. 鼠标锁定锁定状态回调
+      document.addEventListener('pointerlockchange', () => {
+        isPointerLocked = (document.pointerLockElement === canvas);
+        if (isPointerLocked) {
+          isPaused = false;
+          document.getElementById('pause-menu').classList.remove('active');
+          document.getElementById('game-hud').classList.add('active');
+        } else {
+          // 意外失去锁定 (如按 ESC)，开启暂停菜单
+          if (player.health > 0) {
+            triggerPauseMenu();
+          }
+        }
+      });
+
+      // 2. 捕获鼠标转动yaw和pitch (Pointer Lock Math)
+      document.addEventListener('mousemove', (e) => {
+        if (!isPointerLocked || isPaused) return;
+
+        const sensitivity = 0.0022; // 丝滑的鼠标灵敏度
+        player.yaw -= e.movementX * sensitivity;
+        player.pitch -= e.movementY * sensitivity;
+
+        // 俯仰角限制 89 度，防止脖子拧断
+        player.pitch = Math.max(-Math.PI / 2 + 0.01, Math.min(Math.PI / 2 - 0.01, player.pitch));
+      });
+
+      // 3. 键盘按键与飞行快捷机制
+      document.addEventListener('keydown', (e) => {
+        keyState[e.code] = true;
+
+        // 1~9 快捷键切换槽格
+        if (e.code.startsWith('Digit')) {
+          const num = parseInt(e.code.replace('Digit', ''));
+          if (num >= 1 && num <= 9) {
+            selectHotbarSlot(num - 1);
+          }
+        }
+
+        // Space 连按两次切换飞行 (0.3秒时间窗口)
+        if (e.code === 'Space') {
+          const now = performance.now();
+          if (now - lastJumpTime < 300) {
+            toggleFlying();
+          }
+          lastJumpTime = now;
+        }
+
+        // E 键打开/关闭背包，免受锁鼠干扰
+        if (e.code === 'KeyE') {
+          e.preventDefault();
+          if (document.getElementById('inventory-overlay').classList.contains('active')) {
+            closeInventory();
+          } else {
+            openInventory();
+          }
+        }
+      });
+
+      document.addEventListener('keyup', (e) => {
+        keyState[e.code] = false;
+      });
+
+      // 4. 滚轮换方块
+      document.addEventListener('wheel', (e) => {
+        if (isPaused) return;
+        let newIdx = selectedHotbarIdx + (e.deltaY > 0 ? 1 : -1);
+        if (newIdx < 0) newIdx = 8;
+        if (newIdx > 8) newIdx = 0;
+        selectHotbarSlot(newIdx);
+      }, { passive: true });
+
+      // 5. 左右键点击挖掘与创造
+      canvas.addEventListener('mousedown', (e) => {
+        if (!isPointerLocked) {
+          // 点击画布获取锁定
+          canvas.requestPointerLock();
+          return;
+        }
+        if (e.button === 0) {
+          handleRaycastAction('break'); // 左键挖掘
+        } else if (e.button === 2) {
+          handleRaycastAction('place'); // 右键放置
+        }
+      });
+
+      // 禁用右键系统菜单
+      canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+      // 6. 窗口自适应缩放
+      window.addEventListener('resize', () => {
+        if (camera) {
+          camera.aspect = window.innerWidth / window.innerHeight;
+          camera.updateProjectionMatrix();
+        }
+        if (renderer) {
+          renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+      });
+    }
+
+    // 切换飞行状态
+    function toggleFlying() {
+      // 只有在创造模式允许飞行
+      if (gameMode === 'creative') {
+        player.flying = !player.flying;
+        document.getElementById('hud-btn-fly').textContent = `✈️ 飞行: ${player.flying ? '开' : '关'}`;
+        showToast(player.flying ? "开启飞行！使用 Space 爬升，Shift 下降。" : "关闭飞行，已回归地心引力。");
+        playSynthSound('jump');
+      } else {
+        showToast("⚠️ 生存模式下禁止飞行！");
+      }
+    }
+
+
+    // ==================== 15. UI 面板跳转控制与逻辑集成 ====================
+    
+    // 打开暂停菜单
+    function triggerPauseMenu() {
+      isPaused = true;
+      document.getElementById('game-hud').classList.remove('active');
+      document.getElementById('pause-menu').classList.add('active');
+      document.exitPointerLock();
+    }
+
+    // 恢复游戏
+    function closePauseMenu() {
+      isPaused = false;
+      document.getElementById('pause-menu').classList.remove('active');
+      document.getElementById('game-hud').classList.add('active');
+      // 自动拿回锁鼠
+      document.getElementById('game-canvas').requestPointerLock();
+    }
+
+    // 打开背包
+    function openInventory() {
+      isPaused = true;
+      document.getElementById('inventory-overlay').classList.add('active');
+      document.exitPointerLock();
+    }
+
+    function closeInventory() {
+      isPaused = false;
+      document.getElementById('inventory-overlay').classList.remove('remove');
+      document.getElementById('inventory-overlay').classList.remove('active');
+      document.getElementById('game-canvas').requestPointerLock();
+    }
+
+    // 触发玩家死亡
+    function triggerDeath() {
+      isPaused = true;
+      document.exitPointerLock();
+      document.getElementById('game-hud').classList.remove('active');
+      document.getElementById('death-screen').classList.add('active');
+    }
+
+    // 玩家重生
+    function respawnPlayer() {
+      healPlayer();
+      player.pos.set(0, 18, 0);
+      player.vel.set(0, 0, 0);
+      
+      document.getElementById('death-screen').classList.remove('active');
+      document.getElementById('game-hud').classList.add('active');
+      
+      // 刷新一次世界视觉
+      rebuildWorldVisuals();
+      
+      showToast("❤️ 重新获得了一次呼吸的机会！");
+      closePauseMenu();
+    }
+
+    // --- 主菜单绑定与启动 ---
+    document.getElementById('btn-start').addEventListener('click', () => {
+      // 1. 初始化音效
+      initAudio();
+      
+      // 读取主菜单用户输入配置
+      mapStyle = document.getElementById('map-style').value;
+      weather = document.getElementById('map-weather').value;
+      gameMode = document.getElementById('game-mode').value;
+      isBgmOn = (document.getElementById('bgm-toggle').value === 'on');
+
+      // 2. 初始化核心渲染引擎
+      initGame();
+
+      // 3. 构建所选地形
+      generateWorld(mapStyle);
+
+      // 4. 重建视觉网格
+      rebuildWorldVisuals();
+
+      // 5. 天气与BGM环境初始化
+      updateWeatherParticles(0.016);
+      if (isBgmOn) {
+        startAmbientBGM();
+      } else {
+        stopAmbientBGM();
+      }
+
+      // 6. 生存/创造特有HUD切换
+      if (gameMode === 'survival') {
+        document.getElementById('hud-survival-bars').style.display = 'flex';
+        healPlayer();
+      } else {
+        document.getElementById('hud-survival-bars').style.display = 'none';
+      }
+
+      // 7. 退出菜单, 拿取锁鼠, 冲入世界！
+      document.getElementById('main-menu').classList.add('hidden');
+      document.getElementById('game-hud').classList.add('active');
+      setupUI();
+
+      // 延迟 0.5s 柔性索要锁定
+      setTimeout(() => {
+        document.getElementById('game-canvas').requestPointerLock();
+      }, 500);
+      
+      showToast("🌾 成功创建了你的私人沙盒像素方块宇宙！");
+    });
+
+    // --- HUD 界面上方快捷按钮绑定 ---
+    document.getElementById('hud-btn-fly').addEventListener('click', () => {
+      toggleFlying();
+    });
+
+    document.getElementById('hud-btn-weather').addEventListener('click', () => {
+      // 天气轮转
+      if (weather === 'sunny') weather = 'rain';
+      else if (weather === 'rain') weather = 'snow';
+      else weather = 'sunny';
+      
+      updateWeatherParticles(0.016);
+      showToast(`气候已更改为: ${weather === 'sunny' ? '☀️ 晴空万里' : weather === 'rain' ? '🌧️ 阴雨连绵' : '❄️ 瑞雪纷飞'}`);
+    });
+
+    document.getElementById('hud-btn-save').addEventListener('click', () => {
+      saveWorldToLocalStorage();
+    });
+
+    document.getElementById('hud-btn-bag').addEventListener('click', () => {
+      openInventory();
+    });
+
+    // --- 背包关闭按钮 ---
+    document.getElementById('btn-close-inventory').addEventListener('click', () => {
+      closeInventory();
+    });
+
+    // --- 暂停菜单按钮绑定 ---
+    document.getElementById('btn-resume').addEventListener('click', () => {
+      closePauseMenu();
+    });
+
+    document.getElementById('btn-save-world').addEventListener('click', () => {
+      saveWorldToLocalStorage();
+    });
+
+    document.getElementById('btn-load-world').addEventListener('click', () => {
+      if (loadWorldFromLocalStorage()) {
+        closePauseMenu();
+      }
+    });
+
+    document.getElementById('btn-export-world').addEventListener('click', () => {
+      exportWorldToFile();
+    });
+
+    document.getElementById('btn-import-world').addEventListener('click', () => {
+      document.getElementById('import-file-input').click();
+    });
+
+    document.getElementById('import-file-input').addEventListener('change', handleFileImport);
+
+    document.getElementById('btn-exit').addEventListener('click', () => {
+      stopAmbientBGM();
+      document.getElementById('pause-menu').classList.remove('active');
+      document.getElementById('main-menu').classList.remove('hidden');
+      document.getElementById('game-hud').classList.remove('active');
+      isPaused = true;
+      document.exitPointerLock();
+    });
+
+    // --- 死亡重生与退出绑定 ---
+    document.getElementById('btn-respawn').addEventListener('click', () => {
+      respawnPlayer();
+    });
+
+    document.getElementById('btn-death-exit').addEventListener('click', () => {
+      stopAmbientBGM();
+      document.getElementById('death-screen').classList.remove('active');
+      document.getElementById('main-menu').classList.remove('hidden');
+      document.getElementById('game-hud').classList.remove('active');
+      isPaused = true;
+    });
+
+    // 支持按下 ESC 键唤出/关闭暂停面板的丝滑集成
+    document.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape') {
+        if (isPaused) {
+          // 如果处于背包或其它悬浮层状态，则正常响应，暂停面板关闭
+          if (document.getElementById('pause-menu').classList.contains('active')) {
+            closePauseMenu();
+          }
+        } else {
+          if (isInitialized && player.health > 0) {
+            triggerPauseMenu();
+          }
+        }
+      }
+    });
+  </script>
+</body>
+</html>

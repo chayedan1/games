@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>地牢探险</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#06060e;overflow:hidden;font-family:'Segoe UI',system-ui,sans-serif;cursor:crosshair;user-select:none}
+canvas{display:block}
+#gameOver{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.8);justify-content:center;align-items:center;flex-direction:column;z-index:10}
+#gameOver.show{display:flex}
+#gameOver h1{color:#ff4444;font-size:48px;margin-bottom:10px}
+#gameOver p{color:#aaa;font-size:20px;margin:4px 0}
+#gameOver .btn{margin-top:20px;padding:10px 36px;font-size:18px;border:none;border-radius:10px;background:#33ff77;color:#000;font-weight:700;cursor:pointer;font-family:inherit}
+#gameOver .btn:hover{background:#44ff88}
+</style>
+</head>
+<body>
+<canvas id="gc"></canvas>
+<div id="gameOver">
+  <h1>☠ 阵亡</h1>
+  <p>到达楼层: <span id="goFloor">0</span></p>
+  <p>击杀: <span id="goKills">0</span></p>
+  <p>等级: <span id="goLevel">1</span></p>
+  <button class="btn" id="restartBtn">重新探险</button>
+</div>
+<script>
+// ============================================================
+//  DOM
+// ============================================================
+const C = document.getElementById('gc'), cx = C.getContext('2d');
+function resize(){C.width=window.innerWidth;C.height=window.innerHeight}
+resize();window.addEventListener('resize',resize);
+
+// ============================================================
+//  CONSTANTS
+// ============================================================
+const T = 20; // tile size
+const MW = 50, MH = 50; // map size
+const P_R = 6; // player radius
+const SWING_R = 34, SWING_ARC = 1; // ~57 degrees
+const SWING_CD = 350; // ms
+const MELEE_RANGE = 4; // extra reach for melee attacks
+const BASE_LIGHT = 150; // vision radius
+
+// ============================================================
+//  HELPERS
+// ============================================================
+const rand = (min,max)=>Math.random()*(max-min)+min;
+const randI = (min,max)=>Math.floor(rand(min,max+1));
+const dist = (a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+
+// ============================================================
+//  STATE
+// ============================================================
+let map, rooms, enemies, chests, particles, messages;
+let player, floor, kills, totalKills;
+let swingTimer, swingAnim, screenShake, gameTime, floorMsg, floorMsgTimer;
+let mx=C.width/2, my=C.height/2, mDown=false, dead=false;
+
+// ============================================================
+//  MAP GENERATION
+// ============================================================
+function genDungeon() {
+  for(let attempt=0; attempt<20; attempt++){
+    map = Array.from({length:MH},()=>Array(MW).fill(0));
+    rooms = [];
+    for(let i=0;i<35;i++){
+      const w=randI(5,9), h=randI(5,9), x=randI(1,MW-w-1), y=randI(1,MH-h-1);
+      let ok=true;
+      for(const r of rooms){
+        if(x<r.x+r.w+1&&x+w+1>r.x&&y<r.y+r.h+1&&y+h+1>r.y){ok=false;break}
+      }
+      if(!ok) continue;
+      rooms.push({x,y,w,h});
+      for(let ry=y;ry<y+h;ry++) for(let rx=x;rx<x+w;rx++) map[ry][rx]=1;
+    }
+    if(rooms.length>=3) break;
+  }
+  rooms.sort((a,b)=>a.x+a.y-b.x-b.y);
+  for(let i=1;i<rooms.length;i++){
+    const a=rooms[i-1], b=rooms[i];
+    const ax=Math.floor(a.x+a.w/2), ay=Math.floor(a.y+a.h/2);
+    const bx=Math.floor(b.x+b.w/2), by=Math.floor(b.y+b.h/2);
+    if(Math.random()<0.5){
+      carveH(ax,bx,ay);carveV(ay,by,bx);
+    }else{
+      carveV(ay,by,ax);carveH(ax,bx,by);
+    }
+  }
+  // Extra connections for loops
+  for(let i=2;i<rooms.length;i+=2){
+    const a=rooms[i], b=rooms[i-2];
+    const ax=Math.floor(a.x+a.w/2), ay=Math.floor(a.y+a.h/2);
+    const bx=Math.floor(b.x+b.w/2), by=Math.floor(b.y+b.h/2);
+    carveH(ax,bx,ay);carveV(ay,by,bx);
+  }
+  return rooms;
+}
+function carveH(x1,x2,y){for(let x=Math.min(x1,x2);x<=Math.max(x1,x2);x++) if(y>=0&&y<MH&&x>=0&&x<MW) map[y][x]=1}
+function carveV(y1,y2,x){for(let y=Math.min(y1,y2);y<=Math.max(y1,y2);y++) if(y>=0&&y<MH&&x>=0&&x<MW) map[y][x]=1}
+
+// ============================================================
+//  COLLISION
+// ============================================================
+function canMove(x,y,r){
+  const l=Math.floor((x-r)/T), rt=Math.floor((x+r)/T);
+  const t=Math.floor((y-r)/T), b=Math.floor((y+r)/T);
+  for(let ty=t;ty<=b;ty++) for(let tx=l;tx<=rt;tx++){
+    if(tx<0||tx>=MW||ty<0||ty>=MH) return false;
+    if(map[ty][tx]===0) return false;
+  }
+  return true;
+}
+
+// ============================================================
+//  ENTITIES
+// ============================================================
+const E_TYPES = {
+  slime:{hp:18,atk:4,speed:0.7,xp:10,color:'#44cc44',radius:7,detect:160,drop:0.3},
+  bat:{hp:10,atk:3,speed:1.6,xp:8,color:'#9966cc',radius:5,detect:200,drop:0.25},
+  skeleton:{hp:30,atk:7,speed:0.9,xp:18,color:'#cccccc',radius:8,detect:180,drop:0.4},
+  boss:{hp:130,atk:12,speed:0.6,xp:80,color:'#ff4444',radius:14,detect:250,drop:1}
+};
+const FLOOR_TYPES = ['slime','slime','bat','bat','skeleton','skeleton','skeleton','boss'];
+
+function spawnEnemies() {
+  enemies = [];
+  const typePool = [];
+  const bt = FLOOR_TYPES[Math.min(floor-1,FLOOR_TYPES.length-1)];
+  const p = Math.min(floor,7)/10;
+  typePool.push(bt);
+  if(bt==='bat') {typePool.push('slime','slime')}
+  else if(bt==='skeleton') {typePool.push('bat','slime','skeleton')}
+  else if(bt==='boss') {typePool.push('skeleton','skeleton','bat')}
+
+  // Boss every 5 floors
+  const hasBoss = floor%5===0;
+
+  for(let i=1;i<rooms.length-(hasBoss?2:1);i++){
+    const r=rooms[i];
+    const count = hasBoss&&i===rooms.length-2?1:randI(1,3);
+    for(let j=0;j<count;j++){
+      const type = hasBoss&&i===rooms.length-2?'boss':typePool[randI(0,typePool.length-1)];
+      const cfg = E_TYPES[type];
+      const scale = 1+(floor-1)*0.1;
+      const e = createEnemy(r,cfg,scale);
+      if(e) enemies.push(e);
+    }
+  }
+}
+
+function createEnemy(room,cfg,scale){
+  for(let att=0;att<20;att++){
+    const x=room.x*T+rand(T,T*(room.w-1));
+    const y=room.y*T+rand(T,T*(room.h-1));
+    if(canMove(x,y,cfg.radius)){
+      return {
+        x,y,radius:cfg.radius,
+        hp:Math.floor(cfg.hp*scale),maxHp:Math.floor(cfg.hp*scale),
+        atk:Math.floor(cfg.atk+(floor-1)*0.5),
+        speed:cfg.speed*Math.sqrt(scale),
+        xp:Math.floor(cfg.xp*scale),
+        color:cfg.color,type:cfg.type||'normal',
+        drop:cfg.drop,detectRange:cfg.detect,
+        hitTimer:0
+      };
+    }
+  }
+  return null;
+}
+
+function spawnChests() {
+  chests = [];
+  for(let i=2;i<rooms.length-1;i++){
+    if(Math.random()>0.35) continue;
+    const r=rooms[i];
+    chests.push({
+      x:r.x*T+T*1.5,y:r.y*T+T*1.5,
+      looted:false,sparkle:rand(0,100)
+    });
+  }
+}
+
+function lootChest(ch){
+  if(ch.looted) return;
+  ch.looted=true;
+  const tier = Math.ceil(floor/3);
+  const tbl=[
+    {msg:`HP +${20+tier*10}`,fn:()=>{player.hp=Math.min(player.maxHp,player.hp+20+tier*10);addMsg('❤ +'+(20+tier*10))}},
+    {msg:`攻击 +${tier}`,fn:()=>{player.atk+=tier;addMsg('⚔ +'+tier)}},
+    {msg:`防御 +${tier}`,fn:()=>{player.def+=tier;addMsg('🛡 +'+tier)}},
+    {msg:`金币 +${10+tier*5}`,fn:()=>{player.gold+=10+tier*5;addMsg('💰 +'+(10+tier*5))}},
+  ];
+  tbl[randI(0,tbl.length-1)].fn();
+  spawnParticles(ch.x,ch.y,'#ffd700',12,3);
+}
+
+// ============================================================
+//  PLAYER
+// ============================================================
+function initPlayer(){
+  player = {
+    x:rooms[0].x*T+T*rooms[0].w/2, y:rooms[0].y*T+T*rooms[0].h/2,
+    radius:P_R, maxHp:80, hp:80, atk:5, def:2, level:1, xp:0, nextXp:20, gold:0
+  };
+}
+
+function checkLevelUp(){
+  while(player.xp>=player.nextXp){
+    player.xp-=player.nextXp;
+    player.level++;
+    player.nextXp=Math.floor(player.nextXp*1.5);
+    player.maxHp+=10;
+    player.hp=player.maxHp;
+    player.atk+=1;
+    player.def+=1;
+    addMsg('🎉 升级! Lv.'+player.level);
+    spawnParticles(player.x,player.y,'#ffd700',20,4);
+    spawnParticles(player.x,player.y,'#33ff77',20,4);
+  }
+}
+
+// ============================================================
+//  STAIRS
+// ============================================================
+function findStairsPos(){
+  const r=rooms[rooms.length-1];
+  return {x:r.x*T+T*r.w/2,y:r.y*T+T*r.h/2};
+}
+
+// ============================================================
+//  MESSAGES
+// ============================================================
+function addMsg(text){
+  messages.push({text,life:2,x:player.x,y:player.y-20});
+}
+let pendingFloorMsg='';
+
+// ============================================================
+//  PARTICLES
+// ============================================================
+function spawnParticles(x,y,col,count,spd){
+  spd=spd||3;
+  for(let i=0;i<count;i++){
+    const a=rand(0,Math.PI*2),s=rand(0.5,spd);
+    particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:1,color:col,size:rand(1.5,3.5),g:0});
+  }
+}
+
+function updateParticles(){
+  for(let i=particles.length-1;i>=0;i--){
+    const p=particles[i];
+    p.x+=p.vx;p.y+=p.vy;
+    p.g+=0.04;p.vy+=p.g;
+    p.life-=0.025;
+    if(p.life<=0) particles.splice(i,1);
+  }
+  if(particles.length>400) particles.splice(0,particles.length-400);
+}
+
+// ============================================================
+//  INIT FLOOR
+// ============================================================
+function initFloor(){
+  genDungeon();
+  enemies=[]; chests=[]; particles=[]; messages=[];
+  swingAnim=null; swingTimer=0;
+  if(!player) initPlayer(); else setPlayerStart();
+  spawnEnemies();
+  spawnChests();
+  stairsPos=findStairsPos();
+}
+
+function setPlayerStart(){
+  const r=rooms[0];
+  player.x=r.x*T+T*r.w/2;
+  player.y=r.y*T+T*r.h/2;
+}
+
+// ============================================================
+//  GAME INIT
+// ============================================================
+function initGame(){
+  floor=1; kills=0; totalKills=0; dead=false;
+  player=null; pendingFloorMsg=''; floorMsgTimer=0;
+  screenShake=0; gameTime=0; messages=[];
+  document.getElementById('gameOver').classList.remove('show');
+  initFloor();
+  pendingFloorMsg='第 '+floor+' 层';
+  floorMsgTimer=3;
+}
+
+// ============================================================
+//  COMBAT
+// ============================================================
+function swordSwing(){
+  if(swingTimer>0) return;
+  swingTimer=SWING_CD;
+  const a=Math.atan2(my-C.height/2,mx-C.width/2);
+  swingAnim={angle:a,timer:200};
+
+  for(let i=enemies.length-1;i>=0;i--){
+    const e=enemies[i];
+    const dx=e.x-player.x, dy=e.y-player.y;
+    const d=Math.hypot(dx,dy);
+    if(d>SWING_R) continue;
+    const ea=Math.atan2(dy,dx);
+    let diff=ea-a;
+    while(diff>Math.PI) diff-=Math.PI*2;
+    while(diff<-Math.PI) diff+=Math.PI*2;
+    if(Math.abs(diff)<SWING_ARC/2){
+      const dmg=Math.max(1,player.atk+randI(0,2)-Math.floor((floor-1)*0.3));
+      e.hp-=dmg;
+      e.hitTimer=100;
+      spawnParticles(e.x,e.y,'#ffdd44',5,2);
+      screenShake=4;
+      if(e.hp<=0){
+        const xpGain=e.xp;
+        enemies.splice(i,1);
+        kills++; totalKills++;
+        player.xp+=xpGain;
+        spawnParticles(e.x,e.y,e.color,12,3);
+        if(Math.random()<e.drop){
+          const g=randI(2,6+floor);
+          player.gold+=g;
+          addMsg('💰 +'+g);
+        }
+        checkLevelUp();
+      }
+    }
+  }
+}
+
+// ============================================================
+//  ENEMY AI
+// ============================================================
+function updateEnemies(){
+  for(const e of enemies){
+    if(e.hitTimer>0) e.hitTimer-=dt*16.667;
+    const d=dist(e,player);
+    if(d<e.detectRange&&d>0){
+      const dx=(player.x-e.x)/d*e.speed, dy=(player.y-e.y)/d*e.speed;
+      if(canMove(e.x+dx*2,e.y,e.radius)) e.x+=dx; // move smoother with *2
+      if(canMove(e.x,e.y+dy*2,e.radius)) e.y+=dy;
+    }
+    // Melee attack player
+    if(d<e.radius+P_R+MELEE_RANGE){
+      if(player.hitCd<=0){
+        const dmg=Math.max(1,e.atk-player.def+randI(0,2));
+        player.hp-=dmg;
+        player.hitCd=400;
+        screenShake=8;
+        spawnParticles(player.x,player.y,'#ff4444',6,2);
+        if(player.hp<=0){playerDie();return}
+      }
+    }
+  }
+}
+
+// ============================================================
+//  PLAYER DEATH
+// ============================================================
+function playerDie(){
+  dead=true;
+  document.getElementById('goFloor').textContent=floor;
+  document.getElementById('goKills').textContent=totalKills;
+  document.getElementById('goLevel').textContent=player.level;
+  document.getElementById('gameOver').classList.add('show');
+}
+
+// ============================================================
+//  UPDATE
+// ============================================================
+function update(dt){
+  if(dead) return;
+  gameTime+=dt*16.667;
+
+  // Player hit cooldown
+  if(player.hitCd>0) player.hitCd-=dt*16.667;
+
+  // Movement
+  let dx=0,dy=0;
+  if(K['w']||K['W']||K['ArrowUp']) dy=-1;
+  if(K['s']||K['S']||K['ArrowDown']) dy=1;
+  if(K['a']||K['A']||K['ArrowLeft']) dx=-1;
+  if(K['d']||K['D']||K['ArrowRight']) dx=1;
+  if(dx&&dy){dx*=0.707;dy*=0.707}
+  const spd=2.2;
+  if(canMove(player.x+dx*spd,player.y,P_R)) player.x+=dx*spd;
+  if(canMove(player.x,player.y+dy*spd,P_R)) player.y+=dy*spd;
+
+  // Sword
+  if(swingTimer>0) swingTimer-=dt*16.667;
+  if(swingAnim){
+    swingAnim.timer-=dt*16.667;
+    if(swingAnim.timer<=0) swingAnim=null;
+  }
+  if(mDown&&!dead) swordSwing();
+
+  // Stairs
+  if(dist(player,stairsPos)<20){
+    floor++;
+    initFloor();
+    pendingFloorMsg='⬇ 第 '+floor+' 层';
+    floorMsgTimer=3;
+  }
+
+  // Chests
+  for(const ch of chests){
+    if(!ch.looted&&dist(player,ch)<18) lootChest(ch);
+  }
+
+  updateEnemies();
+  updateParticles();
+
+  // Messages
+  for(let i=messages.length-1;i>=0;i--){
+    messages[i].life-=dt*0.016667;
+    messages[i].y-=0.3;
+    if(messages[i].life<=0) messages.splice(i,1);
+  }
+
+  // Floor message timer
+  if(floorMsgTimer>0){
+    floorMsgTimer-=dt*16.667/1000;
+    if(floorMsgTimer<=0){pendingFloorMsg='';floorMsgTimer=0}
+  }
+
+  // Screen shake
+  screenShake*=0.85; if(screenShake<0.1) screenShake=0;
+}
+
+// ============================================================
+//  RENDER
+// ============================================================
+function render(){
+  cx.fillStyle='#08080f';
+  cx.fillRect(0,0,C.width,C.height);
+
+  const cam={x:player.x-C.width/2,y:player.y-C.height/2};
+  cx.save();
+  // Shake
+  if(screenShake>0.5){
+    cx.translate(rand(-1,1)*screenShake,rand(-1,1)*screenShake);
+  }
+  cx.translate(-cam.x,-cam.y);
+
+  // ---- Map ----
+  const tl=Math.max(0,Math.floor(cam.x/T)-1), tr=Math.min(MW,Math.ceil((cam.x+C.width)/T)+1);
+  const tt=Math.max(0,Math.floor(cam.y/T)-1), tb=Math.min(MH,Math.ceil((cam.y+C.height)/T)+1);
+  for(let y=tt;y<tb;y++) for(let x=tl;x<tr;x++){
+    if(map[y][x]===0){
+      cx.fillStyle='#2a2a3a';
+      cx.fillRect(x*T,y*T,T,T);
+      cx.strokeStyle='#33334a';
+      cx.lineWidth=0.5;
+      cx.strokeRect(x*T,y*T,T,T);
+    }else{
+      cx.fillStyle='#151522';
+      cx.fillRect(x*T,y*T,T,T);
+      cx.strokeStyle='#1a1a2a';
+      cx.lineWidth=0.5;
+      cx.strokeRect(x*T,y*T,T,T);
+    }
+  }
+
+  // ---- Floor message ----
+  if(pendingFloorMsg){
+    const alpha=floorMsgTimer>0?Math.min(1,floorMsgTimer):0;
+    cx.globalAlpha=alpha;
+    cx.fillStyle='#fff';
+    cx.font='bold 28px "Segoe UI",sans-serif';
+    cx.textAlign='center';
+    cx.textBaseline='middle';
+    cx.fillText(pendingFloorMsg,player.x,player.y-50);
+    cx.globalAlpha=1;
+  }
+
+  // ---- Chests ----
+  for(const ch of chests){
+    const s=ch.looted?0.3:1;
+    cx.globalAlpha=s;
+    cx.fillStyle='#c8943c';
+    cx.fillRect(ch.x-5,ch.y-5,10,10);
+    cx.strokeStyle='#e8b44c';
+    cx.lineWidth=1.5;
+    cx.strokeRect(ch.x-5,ch.y-5,10,10);
+    if(!ch.looted){
+      cx.fillStyle='#ffd700';
+      cx.font='8px sans-serif';
+      cx.textAlign='center';
+      cx.textBaseline='middle';
+      cx.fillText('?',ch.x,ch.y+0.5);
+    }
+    cx.globalAlpha=1;
+  }
+
+  // ---- Stairs ----
+  cx.fillStyle='#554422';
+  cx.fillRect(stairsPos.x-6,stairsPos.y-6,12,12);
+  cx.fillStyle='#ffdd44';
+  cx.font='bold 14px sans-serif';
+  cx.textAlign='center';
+  cx.textBaseline='middle';
+  cx.fillText('⬇',stairsPos.x,stairsPos.y+1);
+
+  // ---- Enemies ----
+  for(const e of enemies){
+    // Glow when hit
+    if(e.hitTimer>0){
+      cx.shadowColor='#fff';
+      cx.shadowBlur=12;
+    }
+    cx.fillStyle=e.color;
+    cx.beginPath();
+    cx.arc(e.x,e.y,e.radius,0,Math.PI*2);
+    cx.fill();
+    cx.shadowBlur=0;
+
+    // Outline
+    cx.strokeStyle='rgba(255,255,255,0.12)';
+    cx.lineWidth=1;
+    cx.stroke();
+
+    // HP bar (if damaged)
+    if(e.hp<e.maxHp){
+      const bw=e.radius*2.4,bh=3,by=-e.radius-6;
+      cx.fillStyle='rgba(0,0,0,0.5)';
+      cx.fillRect(e.x-bw/2,by+e.y,bw,bh);
+      cx.fillStyle=e.hp/e.maxHp>0.5?'#44cc44':'#ff4444';
+      cx.fillRect(e.x-bw/2,by+e.y,bw*(e.hp/e.maxHp),bh);
+    }
+  }
+
+  // ---- Player ----
+  if(!dead){
+    // Glow
+    const pg=cx.createRadialGradient(player.x,player.y,0,player.x,player.y,P_R*2.5);
+    pg.addColorStop(0,'rgba(51,255,119,0.08)');
+    pg.addColorStop(1,'rgba(51,255,119,0)');
+    cx.fillStyle=pg;
+    cx.beginPath();cx.arc(player.x,player.y,P_R*2.5,0,Math.PI*2);cx.fill();
+
+    // Flash on hit
+    if(player.hitCd>0&&Math.floor(player.hitCd/60)%2===1) cx.globalAlpha=0.4;
+
+    cx.fillStyle='#33ff77';
+    cx.beginPath();cx.arc(player.x,player.y,P_R,0,Math.PI*2);cx.fill();
+    cx.strokeStyle='#22cc55';cx.lineWidth=1.5;cx.stroke();
+    cx.globalAlpha=1;
+
+    // Direction indicator (tiny)
+    const da=Math.atan2(my-C.height/2,mx-C.width/2);
+    cx.strokeStyle='#33ff77';cx.lineWidth=2;
+    cx.beginPath();
+    cx.moveTo(player.x+Math.cos(da)*6,player.y+Math.sin(da)*6);
+    cx.lineTo(player.x+Math.cos(da)*12,player.y+Math.sin(da)*12);
+    cx.stroke();
+  }
+
+  // ---- Sword swing arc ----
+  if(swingAnim){
+    const s=swingAnim;
+    const prog=s.timer/200;
+    cx.save();
+    cx.translate(player.x,player.y);
+    cx.globalAlpha=prog;
+    cx.strokeStyle='rgba(255,255,255,0.9)';
+    cx.lineWidth=3*prog+1;
+    cx.beginPath();
+    cx.arc(0,0,SWING_R,s.angle-SWING_ARC/2,s.angle+SWING_ARC/2);
+    cx.stroke();
+    // Second arc glow
+    cx.strokeStyle='rgba(255,255,200,0.3)';
+    cx.lineWidth=8*prog;
+    cx.beginPath();
+    cx.arc(0,0,SWING_R,s.angle-SWING_ARC/2,s.angle+SWING_ARC/2);
+    cx.stroke();
+    cx.restore();
+  }
+
+  // ---- Particles ----
+  for(const p of particles){
+    cx.globalAlpha=Math.max(0,p.life);
+    cx.fillStyle=p.color;
+    cx.beginPath();cx.arc(p.x,p.y,p.size*Math.max(0.2,p.life),0,Math.PI*2);cx.fill();
+  }
+  cx.globalAlpha=1;
+
+  // ---- Messages ----
+  for(const m of messages){
+    cx.globalAlpha=Math.min(1,m.life*2);
+    cx.fillStyle='#fff';
+    cx.font='13px "Segoe UI",sans-serif';
+    cx.textAlign='center';
+    cx.textBaseline='middle';
+    cx.fillText(m.text,m.x,m.y);
+  }
+  cx.globalAlpha=1;
+
+  cx.restore(); // end camera transform
+
+  // ---- FOG (screen space) ----
+  const fg=cx.createRadialGradient(C.width/2,C.height/2,10,C.width/2,C.height/2,BASE_LIGHT);
+  fg.addColorStop(0,'rgba(0,0,0,0)');
+  fg.addColorStop(0.3,'rgba(0,0,0,0)');
+  fg.addColorStop(0.55,'rgba(0,0,0,0.15)');
+  fg.addColorStop(0.75,'rgba(0,0,0,0.5)');
+  fg.addColorStop(1,'rgba(0,0,0,0.93)');
+  cx.fillStyle=fg;
+  cx.fillRect(0,0,C.width,C.height);
+
+  // ---- UI ----
+  // HP bar
+  const hbw=180,hbh=12,hbx=14,hby=14;
+  cx.fillStyle='rgba(0,0,0,0.5)';
+  cx.beginPath();
+  const rc=(x,y,w,h,r)=>{cx.beginPath();cx.moveTo(x+r,y);cx.lineTo(x+w-r,y);cx.arcTo(x+w,y,x+w,y+r,r);cx.lineTo(x+w,y+h-r);cx.arcTo(x+w,y+h,x+w-r,y+h,r);cx.lineTo(x+r,y+h);cx.arcTo(x,y+h,x,y+h-r,r);cx.lineTo(x,y+r);cx.arcTo(x,y,x+r,y,r);cx.closePath()};
+  rc(hbx,hby,hbw,hbh,6);cx.fill();
+  const hr=Math.max(0,player.hp/player.maxHp);
+  cx.fillStyle=hr>0.5?'#33ff77':hr>0.25?'#ffaa00':'#ff4444';
+  if(hr>0){rc(hbx+2,hby+2,(hbw-4)*hr,hbh-4,4);cx.fill()}
+  cx.fillStyle='#fff';cx.font='bold 9px sans-serif';cx.textAlign='center';cx.textBaseline='middle';
+  cx.fillText(Math.ceil(player.hp)+'/'+player.maxHp,hbx+hbw/2,hby+hbh/2);
+
+  // Stats top right
+  cx.textAlign='right';cx.textBaseline='top';
+  cx.fillStyle='#fff';cx.font='bold 18px "Segoe UI",sans-serif';
+  cx.fillText('Lv.'+player.level,C.width-14,14);
+  cx.fillStyle='#888';cx.font='13px "Segoe UI",sans-serif';
+  cx.fillText('第 '+floor+' 层',C.width-14,38);
+  cx.fillStyle='#666';cx.font='12px "Segoe UI",sans-serif';
+  cx.fillText('击杀: '+kills,C.width-14,56);
+
+  // Gold bottom right
+  cx.textAlign='right';cx.textBaseline='bottom';
+  cx.fillStyle='#ffd700';cx.font='16px "Segoe UI",sans-serif';
+  cx.fillText('💰 '+player.gold,C.width-14,C.height-14);
+
+  // Explore hint
+  if(floor===1&&kills<2){
+    cx.textAlign='center';cx.textBaseline='bottom';
+    cx.fillStyle='rgba(255,255,255,0.15)';
+    cx.font='14px "Segoe UI",sans-serif';
+    cx.fillText('WASD 移动 | 点击挥剑',C.width/2,C.height-20);
+  }
+}
+
+// ============================================================
+//  GAME LOOP
+// ============================================================
+let _lastTime=0;
+function loop(timestamp){
+  if(!_lastTime)_lastTime=timestamp;
+  const rawDt=(timestamp-_lastTime)/16.667;
+  const dt=Math.min(rawDt,3);
+  _lastTime=timestamp;
+  update(dt);
+  render();
+  requestAnimationFrame(loop);
+}
+
+// ============================================================
+//  INPUT
+// ============================================================
+const K={};
+document.addEventListener('keydown',e=>{
+  K[e.key]=true;
+  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key)) e.preventDefault();
+});
+document.addEventListener('keyup',e=>{K[e.key]=false});
+
+C.addEventListener('mousemove',e=>{const r=C.getBoundingClientRect();mx=e.clientX-r.left;my=e.clientY-r.top});
+C.addEventListener('mousedown',e=>{if(e.button===0)mDown=true});
+document.addEventListener('mouseup',e=>{if(e.button===0)mDown=false});
+C.addEventListener('contextmenu',e=>e.preventDefault());
+
+// Touch
+let tid=null;
+C.addEventListener('touchstart',e=>{
+  e.preventDefault();const t=e.changedTouches[0];
+  const r=C.getBoundingClientRect();mx=t.clientX-r.left;my=t.clientY-r.top;
+  mDown=true;tid=t.identifier;
+},{passive:false});
+C.addEventListener('touchmove',e=>{
+  e.preventDefault();
+  for(const t of e.changedTouches) if(t.identifier===tid){
+    const r=C.getBoundingClientRect();mx=t.clientX-r.left;my=t.clientY-r.top;
+  }
+},{passive:false});
+C.addEventListener('touchend',e=>{
+  for(const t of e.changedTouches) if(t.identifier===tid){mDown=false;tid=null}
+},{passive:true});
+
+// Restart
+document.getElementById('restartBtn').addEventListener('click',()=>{initGame()});
+
+// ============================================================
+//  START
+// ============================================================
+initGame();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

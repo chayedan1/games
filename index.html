@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>小游戏合集</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  font-family: 'Segoe UI', system-ui, Arial, sans-serif;
+  background: linear-gradient(135deg, #0a0a1a 0%, #1a1a2e 50%, #0f0f1f 100%);
+  min-height: 100vh;
+  color: #fff;
+  padding: 40px 20px;
+}
+.container { max-width: 960px; margin: 0 auto; }
+h1 {
+  text-align: center;
+  font-size: 36px;
+  font-weight: 700;
+  margin-bottom: 8px;
+  background: linear-gradient(135deg, #33ff77, #00ccff);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+.subtitle {
+  text-align: center;
+  color: #666;
+  margin-bottom: 40px;
+  font-size: 15px;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 24px;
+}
+.card {
+  background: #141428;
+  border-radius: 16px;
+  border: 1px solid rgba(255,255,255,0.06);
+  overflow: hidden;
+  transition: transform 0.2s, box-shadow 0.2s;
+  cursor: pointer;
+  text-decoration: none;
+  color: #fff;
+  display: block;
+}
+.card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 12px 40px rgba(0, 200, 80, 0.15);
+}
+.card-preview {
+  width: 100%;
+  height: 180px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 64px;
+  position: relative;
+  overflow: hidden;
+}
+.card-preview::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 60%;
+  background: linear-gradient(transparent, #141428);
+}
+.card-body { padding: 16px 20px 20px; }
+.card-title {
+  font-size: 18px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.card-desc {
+  font-size: 13px;
+  color: #888;
+  line-height: 1.5;
+}
+.card-tags { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+.tag {
+  font-size: 11px;
+  padding: 2px 10px;
+  border-radius: 20px;
+  background: rgba(255,255,255,0.06);
+  color: #888;
+}
+.tag-green { background: rgba(51, 255, 119, 0.12); color: #33ff77; }
+.tag-blue { background: rgba(0, 204, 255, 0.12); color: #00ccff; }
+.tag-orange { background: rgba(255, 107, 53, 0.12); color: #ff6b35; }
+
+/* Card preview backgrounds */
+.preview-snake { background: linear-gradient(135deg, #0d0d1f, #1a2a1a); }
+.preview-survivor { background: linear-gradient(135deg, #1a0a0a, #2a1a0a); }
+.preview-dungeon { background: linear-gradient(135deg, #0a0a1a, #1a0a2a); }
+.preview-plinko { background: linear-gradient(135deg, #0d0d1f, #1a1a2e); }
+.preview-voxel { background: linear-gradient(135deg, #0f172a, #1a2a1a); }
+
+.footer {
+  text-align: center;
+  margin-top: 48px;
+  color: #444;
+  font-size: 13px;
+}
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>🎮 小游戏合集</h1>
+  <p class="subtitle">选一个游戏开始玩吧</p>
+
+  <div class="grid">
+    <a class="card" href="snake.html">
+      <div class="card-preview preview-snake">🐍</div>
+      <div class="card-body">
+        <div class="card-title">贪吃蛇</div>
+        <div class="card-desc">经典贪吃蛇游戏，速度递增 + 障碍物 + 粒子特效，支持键盘和触摸操作</div>
+        <div class="card-tags">
+          <span class="tag tag-green">Canvas</span>
+          <span class="tag tag-green">移动端</span>
+        </div>
+      </div>
+    </a>
+
+    <a class="card" href="survivor.html">
+      <div class="card-preview preview-survivor">🧟</div>
+      <div class="card-body">
+        <div class="card-title">丧尸幸存者</div>
+        <div class="card-desc">俯视角生存射击，WASD 移动鼠标瞄准，抵抗一波波丧尸进攻，支持触屏</div>
+        <div class="card-tags">
+          <span class="tag tag-green">Canvas</span>
+          <span class="tag tag-green">射击</span>
+        </div>
+      </div>
+    </a>
+
+    <a class="card" href="dungeon.html">
+      <div class="card-preview preview-dungeon">⚔️</div>
+      <div class="card-body">
+        <div class="card-title">地牢探险</div>
+        <div class="card-desc">Roguelike 地牢探险，随机生成地图、4 种敌人、宝箱、升级、每 5 层 Boss</div>
+        <div class="card-tags">
+          <span class="tag tag-orange">Canvas</span>
+          <span class="tag tag-orange">Roguelike</span>
+        </div>
+      </div>
+    </a>
+
+    <a class="card" href="plinko.html">
+      <div class="card-preview preview-plinko">🪙</div>
+      <div class="card-body">
+        <div class="card-title">Plinko</div>
+        <div class="card-desc">弹珠下落游戏，小球通过钉板落入不同奖池，实时物理模拟</div>
+        <div class="card-tags">
+          <span class="tag tag-blue">Canvas</span>
+          <span class="tag tag-blue">物理模拟</span>
+        </div>
+      </div>
+    </a>
+
+    <a class="card" href="voxelcraft.html">
+      <div class="card-preview preview-voxel">⛏️</div>
+      <div class="card-body">
+        <div class="card-title">VoxelCraft</div>
+        <div class="card-desc">3D 网页沙盒游戏，在三维世界中放置和破坏方块</div>
+        <div class="card-tags">
+          <span class="tag tag-orange">Three.js</span>
+          <span class="tag tag-orange">3D</span>
+        </div>
+      </div>
+    </a>
+  </div>
+
+  <div class="footer">纯前端 · 浏览器直接运行</div>
+</div>
+</body>
+</html>

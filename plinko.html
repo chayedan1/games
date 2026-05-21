@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>弹珠决策树 Plinko</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  background: #1a1a2e;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 100vh;
+  font-family: 'Segoe UI', sans-serif;
+  color: #eee;
+  overflow-y: auto;
+}
+h1 { margin: 18px 0 10px; font-size: 26px; color: #e94560; letter-spacing: 2px; }
+.controls { display: flex; gap: 14px; margin-bottom: 12px; flex-wrap: wrap; justify-content: center; }
+.controls button {
+  padding: 10px 22px; border: none; border-radius: 8px; font-size: 15px;
+  cursor: pointer; font-weight: 600; transition: transform .15s;
+}
+.controls button:hover { transform: scale(1.06); }
+#btnAll    { background: #0f3460; color: #e2e2e2; }
+#btnSingle { background: #e94560; color: #fff; }
+#btnReset  { background: #533483; color: #fff; }
+.stats { display: flex; gap: 18px; margin-bottom: 8px; font-size: 14px; }
+.stats span { background: #16213e; padding: 5px 14px; border-radius: 6px; }
+canvas { border-radius: 10px; }
+#bins { display: flex; margin-top: 6px; gap: 2px; }
+.bin-col {
+  display: flex; flex-direction: column; align-items: center;
+  font-size: 12px; color: #aaa;
+}
+.bin-bar {
+  width: 42px; background: #0f3460; border-radius: 4px 4px 0 0;
+  transition: height .3s;
+}
+.bin-label { margin-top: 2px; }
+</style>
+</head>
+<body>
+<h1>弹珠决策树 · Plinko</h1>
+<div class="controls">
+  <button id="btnAll">同时下落（全部）</button>
+  <button id="btnSingle">逐个下落</button>
+  <button id="btnReset">重置</button>
+</div>
+<div class="stats">
+  <span>球数: <b id="sCount">0</b></span>
+  <span>层数: <b id="sRows">12</b></span>
+</div>
+<canvas id="cv"></canvas>
+<div id="bins"></div>
+
+<script>
+// ============ 配置 ============
+const ROWS = 12;            // 钉子行数
+const BALL_COUNT = 80;      // 球总数
+const GRAVITY = 0.18;
+const BOUNCE = 0.55;
+const PEG_RADIUS = 5;
+const BALL_RADIUS = 7;
+
+// ============ 画布 ============
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+const W = 660, H = 720;
+cv.width = W; cv.height = H;
+
+// ============ 颜色 ============
+const BALL_COLORS = [
+  '#e94560','#0f3460','#533483','#16c79a','#f5a623',
+  '#00b4d8','#ff6b6b','#a29bfe','#fd79a8','#55efc4'
+];
+
+// ============ 钉子位置 ============
+const pegs = [];
+const PEG_GAP_Y = (H - 180) / (ROWS + 1);
+const PEG_START_Y = 60;
+for (let r = 0; r < ROWS; r++) {
+  const cols = r + 3;
+  const gapX = W / (cols + 1);
+  for (let c = 0; c < cols; c++) {
+    pegs.push({ x: gapX * (c + 1), y: PEG_START_Y + r * PEG_GAP_Y });
+  }
+}
+
+// ============ 底部槽 ============
+const BIN_COUNT = ROWS + 2;
+const BIN_WIDTH = W / BIN_COUNT;
+const bins = new Array(BIN_COUNT).fill(0);
+
+// ============ 球 ============
+let balls = [];
+let running = false;
+let animId = null;
+let settledCount = 0;
+
+function createBall(dropX) {
+  return {
+    x: dropX ?? W / 2 + (Math.random() - 0.5) * 40,
+    y: 18,
+    vx: (Math.random() - 0.5) * 0.6,
+    vy: 0.5,
+    color: BALL_COLORS[Math.floor(Math.random() * BALL_COLORS.length)],
+    settled: false,
+    bin: -1
+  };
+}
+
+// ============ 物理 ============
+function updateBall(b) {
+  if (b.settled) return;
+  b.vy += GRAVITY;
+  b.x += b.vx;
+  b.y += b.vy;
+
+  // 钉子碰撞
+  for (const p of pegs) {
+    const dx = b.x - p.x, dy = b.y - p.y;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    const minD = BALL_RADIUS + PEG_RADIUS;
+    if (dist < minD && dist > 0) {
+      const nx = dx / dist, ny = dy / dist;
+      b.x = p.x + nx * minD;
+      b.y = p.y + ny * minD;
+      const dot = b.vx * nx + b.vy * ny;
+      b.vx = (b.vx - 2 * dot * nx) * BOUNCE + (Math.random() - 0.5) * 0.8;
+      b.vy = (b.vy - 2 * dot * ny) * BOUNCE;
+    }
+  }
+
+  // 墙壁
+  if (b.x < BALL_RADIUS) { b.x = BALL_RADIUS; b.vx = Math.abs(b.vx) * BOUNCE; }
+  if (b.x > W - BALL_RADIUS) { b.x = W - BALL_RADIUS; b.vx = -Math.abs(b.vx) * BOUNCE; }
+
+  // 落入底部
+  const bottomY = H - 30;
+  if (b.y > bottomY) {
+    b.y = bottomY;
+    b.vy = 0;
+    b.vx = 0;
+    b.settled = true;
+    b.bin = Math.floor(b.x / BIN_WIDTH);
+    if (b.bin < 0) b.bin = 0;
+    if (b.bin >= BIN_COUNT) b.bin = BIN_COUNT - 1;
+    bins[b.bin]++;
+    settledCount++;
+    document.getElementById('sCount').textContent = settledCount;
+    updateBinsUI();
+    if (settledCount >= BALL_COUNT) running = false;
+  }
+}
+
+// ============ 绘制 ============
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+
+  // 背景
+  ctx.fillStyle = '#16213e';
+  ctx.fillRect(0, 0, W, H);
+
+  // 钉子
+  for (const p of pegs) {
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, PEG_RADIUS, 0, Math.PI * 2);
+    ctx.fillStyle = '#e2e2e2';
+    ctx.fill();
+  }
+
+  // 底部槽分隔线
+  ctx.strokeStyle = '#0f3460';
+  ctx.lineWidth = 1;
+  for (let i = 1; i < BIN_COUNT; i++) {
+    ctx.beginPath();
+    ctx.moveTo(i * BIN_WIDTH, H - 30);
+    ctx.lineTo(i * BIN_WIDTH, H);
+    ctx.stroke();
+  }
+
+  // 球
+  for (const b of balls) {
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, BALL_RADIUS, 0, Math.PI * 2);
+    const grad = ctx.createRadialGradient(b.x - 2, b.y - 2, 1, b.x, b.y, BALL_RADIUS);
+    grad.addColorStop(0, '#fff');
+    grad.addColorStop(0.3, b.color);
+    grad.addColorStop(1, b.color);
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.3)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+
+  // 掉落口标记
+  ctx.fillStyle = '#e94560';
+  ctx.font = '13px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('▼ 掉落区域 ▼', W / 2, 12);
+}
+
+// ============ 动画循环 ============
+function loop() {
+  let anyMoving = false;
+  for (const b of balls) {
+    updateBall(b);
+    if (!b.settled) anyMoving = true;
+  }
+  draw();
+  if (anyMoving || !running) {
+    animId = requestAnimationFrame(loop);
+  }
+}
+
+// ============ 模式：全部同时下落 ============
+function dropAll() {
+  reset();
+  running = true;
+  for (let i = 0; i < BALL_COUNT; i++) {
+    balls.push(createBall());
+  }
+  document.getElementById('sCount').textContent = '0';
+  loop();
+}
+
+// ============ 模式：逐个下落 ============
+function dropSequential() {
+  reset();
+  running = true;
+  let dropped = 0;
+  function dropNext() {
+    if (dropped >= BALL_COUNT || !running) return;
+    balls.push(createBall());
+    dropped++;
+    setTimeout(dropNext, 120);
+  }
+  dropNext();
+  loop();
+}
+
+// ============ 重置 ============
+function reset() {
+  running = false;
+  if (animId) cancelAnimationFrame(animId);
+  balls = [];
+  bins.fill(0);
+  settledCount = 0;
+  document.getElementById('sCount').textContent = '0';
+  updateBinsUI();
+  draw();
+}
+
+// ============ 底部柱状图 ============
+function updateBinsUI() {
+  const container = document.getElementById('bins');
+  container.innerHTML = '';
+  const max = Math.max(...bins, 1);
+  for (let i = 0; i < BIN_COUNT; i++) {
+    const col = document.createElement('div');
+    col.className = 'bin-col';
+    const bar = document.createElement('div');
+    bar.className = 'bin-bar';
+    bar.style.height = (bins[i] / max * 80 + 4) + 'px';
+    bar.style.background = bins[i] > 0 ? BALL_COLORS[i % BALL_COLORS.length] : '#0f3460';
+    const label = document.createElement('div');
+    label.className = 'bin-label';
+    label.textContent = bins[i];
+    col.appendChild(bar);
+    col.appendChild(label);
+    container.appendChild(col);
+  }
+}
+
+// ============ 事件 ============
+document.getElementById('btnAll').onclick = dropAll;
+document.getElementById('btnSingle').onclick = dropSequential;
+document.getElementById('btnReset').onclick = reset;
+
+// 初始化
+updateBinsUI();
+draw();
+</script>
+</body>
+</html>
